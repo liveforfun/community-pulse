@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T23:31:20.021Z",
+  "generatedAt": "2026-12-05T01:43:15.139Z",
   "windowDays": 7,
   "fromDay": "2026-11-29",
   "toDay": "2026-12-05",
@@ -12,20 +12,20 @@
     "2026-12-04",
     "2026-12-05"
   ],
-  "snapshotCount": 140,
+  "snapshotCount": 141,
   "keywordCount": 120,
   "exposureDefinition": "(스냅샷 × 해당 키워드를 포함한 글) 의 합. 같은 글이 여러 슬롯에 걸려 있으면 중복 계산된다 — 노출 지속량이며 고유 글 수가 아니다.",
   "keywords": [
     {
       "w": "한국",
-      "exposure": 525,
-      "slots": 121,
+      "exposure": 531,
+      "slots": 122,
       "communities": {
-        "ruliweb": 73,
-        "inven": 132,
-        "dc_stock": 110,
+        "ruliweb": 74,
+        "inven": 133,
+        "dc_stock": 113,
         "dc_realestate": 169,
-        "clien": 41
+        "clien": 42
       }
     },
     {
@@ -39,10 +39,10 @@
     },
     {
       "w": "카리나",
-      "exposure": 466,
-      "slots": 106,
+      "exposure": 468,
+      "slots": 107,
       "communities": {
-        "inven": 412,
+        "inven": 414,
         "ruliweb": 21,
         "dc_stock": 15,
         "dc_realestate": 18
@@ -50,23 +50,23 @@
     },
     {
       "w": "근황",
-      "exposure": 461,
-      "slots": 128,
+      "exposure": 464,
+      "slots": 129,
       "communities": {
-        "ruliweb": 154,
-        "inven": 213,
+        "ruliweb": 155,
+        "inven": 214,
         "dc_stock": 29,
-        "dc_realestate": 36,
+        "dc_realestate": 37,
         "clien": 29
       }
     },
     {
       "w": "부동산",
-      "exposure": 395,
-      "slots": 100,
+      "exposure": 398,
+      "slots": 101,
       "communities": {
-        "dc_realestate": 344,
-        "clien": 51
+        "dc_realestate": 346,
+        "clien": 52
       }
     },
     {
@@ -83,10 +83,10 @@
     },
     {
       "w": "일본",
-      "exposure": 371,
-      "slots": 112,
+      "exposure": 373,
+      "slots": 113,
       "communities": {
-        "ruliweb": 77,
+        "ruliweb": 79,
         "inven": 74,
         "dc_stock": 88,
         "dc_realestate": 80,
@@ -150,14 +150,26 @@
     },
     {
       "w": "사람",
-      "exposure": 229,
-      "slots": 87,
+      "exposure": 231,
+      "slots": 88,
       "communities": {
         "ruliweb": 71,
-        "inven": 39,
+        "inven": 40,
         "dc_stock": 40,
         "clien": 26,
-        "dc_realestate": 53
+        "dc_realestate": 54
+      }
+    },
+    {
+      "w": "속보",
+      "exposure": 223,
+      "slots": 60,
+      "communities": {
+        "inven": 85,
+        "dc_realestate": 51,
+        "clien": 63,
+        "ruliweb": 23,
+        "dc_stock": 1
       }
     },
     {
@@ -167,17 +179,6 @@
       "communities": {
         "dc_stock": 6,
         "dc_realestate": 215
-      }
-    },
-    {
-      "w": "속보",
-      "exposure": 221,
-      "slots": 59,
-      "communities": {
-        "inven": 85,
-        "dc_realestate": 51,
-        "clien": 62,
-        "ruliweb": 23
       }
     },
     {
@@ -193,14 +194,24 @@
     },
     {
       "w": "여자",
-      "exposure": 190,
-      "slots": 70,
+      "exposure": 194,
+      "slots": 71,
       "communities": {
-        "dc_stock": 133,
-        "dc_realestate": 16,
+        "dc_stock": 136,
+        "dc_realestate": 17,
         "ruliweb": 25,
         "inven": 10,
         "clien": 6
+      }
+    },
+    {
+      "w": "한준호",
+      "exposure": 174,
+      "slots": 34,
+      "communities": {
+        "clien": 137,
+        "dc_realestate": 32,
+        "inven": 5
       }
     },
     {
@@ -213,10 +224,10 @@
     },
     {
       "w": "남자",
-      "exposure": 171,
-      "slots": 62,
+      "exposure": 173,
+      "slots": 63,
       "communities": {
-        "dc_stock": 112,
+        "dc_stock": 114,
         "dc_realestate": 23,
         "ruliweb": 15,
         "inven": 21
@@ -233,23 +244,13 @@
       }
     },
     {
-      "w": "한준호",
-      "exposure": 168,
-      "slots": 33,
-      "communities": {
-        "clien": 131,
-        "dc_realestate": 32,
-        "inven": 5
-      }
-    },
-    {
       "w": "월세",
-      "exposure": 151,
-      "slots": 40,
+      "exposure": 153,
+      "slots": 41,
       "communities": {
-        "dc_realestate": 146,
+        "dc_realestate": 147,
         "clien": 2,
-        "inven": 3
+        "inven": 4
       }
     },
     {
@@ -265,6 +266,18 @@
       }
     },
     {
+      "w": "사람들",
+      "exposure": 143,
+      "slots": 63,
+      "communities": {
+        "ruliweb": 33,
+        "dc_realestate": 61,
+        "dc_stock": 28,
+        "clien": 3,
+        "inven": 18
+      }
+    },
+    {
       "w": "아니",
       "exposure": 141,
       "slots": 41,
@@ -276,27 +289,27 @@
       }
     },
     {
-      "w": "사람들",
-      "exposure": 140,
-      "slots": 62,
+      "w": "영상",
+      "exposure": 132,
+      "slots": 59,
       "communities": {
-        "ruliweb": 31,
-        "dc_realestate": 61,
-        "dc_stock": 27,
-        "clien": 3,
-        "inven": 18
+        "clien": 33,
+        "inven": 61,
+        "ruliweb": 25,
+        "dc_stock": 11,
+        "dc_realestate": 2
       }
     },
     {
-      "w": "영상",
-      "exposure": 130,
-      "slots": 58,
+      "w": "많이",
+      "exposure": 127,
+      "slots": 55,
       "communities": {
-        "clien": 32,
-        "inven": 61,
-        "ruliweb": 24,
-        "dc_stock": 11,
-        "dc_realestate": 2
+        "ruliweb": 16,
+        "inven": 41,
+        "dc_stock": 36,
+        "dc_realestate": 28,
+        "clien": 6
       }
     },
     {
@@ -309,26 +322,26 @@
       }
     },
     {
-      "w": "많이",
+      "w": "대한민국",
       "exposure": 124,
-      "slots": 54,
+      "slots": 51,
       "communities": {
-        "ruliweb": 16,
-        "inven": 40,
-        "dc_stock": 35,
-        "dc_realestate": 27,
-        "clien": 6
+        "ruliweb": 23,
+        "clien": 10,
+        "dc_stock": 59,
+        "dc_realestate": 12,
+        "inven": 20
       }
     },
     {
       "w": "중국",
-      "exposure": 120,
-      "slots": 52,
+      "exposure": 122,
+      "slots": 53,
       "communities": {
         "clien": 16,
-        "inven": 25,
+        "inven": 26,
         "ruliweb": 32,
-        "dc_realestate": 27,
+        "dc_realestate": 28,
         "dc_stock": 20
       }
     },
@@ -343,15 +356,13 @@
       }
     },
     {
-      "w": "대한민국",
-      "exposure": 119,
-      "slots": 50,
+      "w": "존나",
+      "exposure": 110,
+      "slots": 47,
       "communities": {
-        "ruliweb": 23,
-        "clien": 10,
-        "dc_stock": 57,
-        "dc_realestate": 9,
-        "inven": 20
+        "ruliweb": 12,
+        "dc_stock": 75,
+        "dc_realestate": 23
       }
     },
     {
@@ -373,16 +384,6 @@
         "clien": 44,
         "inven": 63,
         "dc_realestate": 2
-      }
-    },
-    {
-      "w": "존나",
-      "exposure": 109,
-      "slots": 46,
-      "communities": {
-        "ruliweb": 11,
-        "dc_stock": 75,
-        "dc_realestate": 23
       }
     },
     {
@@ -409,6 +410,16 @@
       }
     },
     {
+      "w": "있음",
+      "exposure": 101,
+      "slots": 38,
+      "communities": {
+        "dc_stock": 82,
+        "dc_realestate": 13,
+        "ruliweb": 6
+      }
+    },
+    {
       "w": "강남",
       "exposure": 100,
       "slots": 37,
@@ -420,24 +431,25 @@
       }
     },
     {
-      "w": "있음",
-      "exposure": 98,
-      "slots": 37,
+      "w": "결혼",
+      "exposure": 100,
+      "slots": 43,
       "communities": {
-        "dc_stock": 80,
-        "dc_realestate": 12,
-        "ruliweb": 6
+        "dc_stock": 69,
+        "dc_realestate": 11,
+        "clien": 16,
+        "ruliweb": 4
       }
     },
     {
-      "w": "결혼",
-      "exposure": 97,
-      "slots": 42,
+      "w": "한번",
+      "exposure": 96,
+      "slots": 27,
       "communities": {
-        "dc_stock": 68,
-        "dc_realestate": 10,
-        "clien": 16,
-        "ruliweb": 3
+        "ruliweb": 6,
+        "dc_stock": 64,
+        "inven": 20,
+        "dc_realestate": 6
       }
     },
     {
@@ -450,17 +462,6 @@
         "inven": 7,
         "clien": 19,
         "ruliweb": 19
-      }
-    },
-    {
-      "w": "한번",
-      "exposure": 93,
-      "slots": 26,
-      "communities": {
-        "ruliweb": 6,
-        "dc_stock": 61,
-        "inven": 20,
-        "dc_realestate": 6
       }
     },
     {
@@ -492,6 +493,14 @@
       }
     },
     {
+      "w": "한녀들",
+      "exposure": 85,
+      "slots": 37,
+      "communities": {
+        "dc_stock": 85
+      }
+    },
+    {
       "w": "gta6",
       "exposure": 84,
       "slots": 38,
@@ -500,14 +509,6 @@
         "humoruniv": 14,
         "ruliweb": 36,
         "inven": 24
-      }
-    },
-    {
-      "w": "한녀들",
-      "exposure": 83,
-      "slots": 36,
-      "communities": {
-        "dc_stock": 83
       }
     },
     {
@@ -530,6 +531,16 @@
         "dc_realestate": 10,
         "ruliweb": 15,
         "dc_stock": 3
+      }
+    },
+    {
+      "w": "관심",
+      "exposure": 82,
+      "slots": 24,
+      "communities": {
+        "ruliweb": 1,
+        "dc_stock": 78,
+        "dc_realestate": 3
       }
     },
     {
@@ -564,10 +575,10 @@
     },
     {
       "w": "manhwa",
-      "exposure": 79,
-      "slots": 44,
+      "exposure": 80,
+      "slots": 45,
       "communities": {
-        "ruliweb": 71,
+        "ruliweb": 72,
         "humoruniv": 7,
         "inven": 1
       }
@@ -582,16 +593,6 @@
         "dc_realestate": 14,
         "ruliweb": 5,
         "clien": 7
-      }
-    },
-    {
-      "w": "관심",
-      "exposure": 78,
-      "slots": 23,
-      "communities": {
-        "ruliweb": 1,
-        "dc_stock": 74,
-        "dc_realestate": 3
       }
     },
     {
@@ -660,6 +661,16 @@
       }
     },
     {
+      "w": "의외",
+      "exposure": 72,
+      "slots": 38,
+      "communities": {
+        "ruliweb": 58,
+        "dc_realestate": 4,
+        "inven": 10
+      }
+    },
+    {
       "w": "분위기",
       "exposure": 72,
       "slots": 21,
@@ -674,16 +685,6 @@
       "slots": 20,
       "communities": {
         "dc_stock": 71
-      }
-    },
-    {
-      "w": "의외",
-      "exposure": 70,
-      "slots": 37,
-      "communities": {
-        "ruliweb": 57,
-        "dc_realestate": 4,
-        "inven": 9
       }
     },
     {
@@ -731,6 +732,16 @@
       }
     },
     {
+      "w": "하락",
+      "exposure": 65,
+      "slots": 27,
+      "communities": {
+        "clien": 11,
+        "inven": 33,
+        "dc_realestate": 21
+      }
+    },
+    {
       "w": "거짓말",
       "exposure": 65,
       "slots": 25,
@@ -750,16 +761,6 @@
         "clien": 7,
         "dc_stock": 2,
         "inven": 26
-      }
-    },
-    {
-      "w": "하락",
-      "exposure": 63,
-      "slots": 26,
-      "communities": {
-        "clien": 10,
-        "inven": 33,
-        "dc_realestate": 20
       }
     },
     {
@@ -829,6 +830,16 @@
       }
     },
     {
+      "w": "여자들",
+      "exposure": 59,
+      "slots": 24,
+      "communities": {
+        "dc_realestate": 12,
+        "dc_stock": 45,
+        "inven": 2
+      }
+    },
+    {
       "w": "트와이스",
       "exposure": 59,
       "slots": 24,
@@ -884,16 +895,6 @@
       "communities": {
         "ruliweb": 56,
         "clien": 1
-      }
-    },
-    {
-      "w": "여자들",
-      "exposure": 57,
-      "slots": 23,
-      "communities": {
-        "dc_realestate": 12,
-        "dc_stock": 43,
-        "inven": 2
       }
     },
     {
@@ -1070,6 +1071,14 @@
       }
     },
     {
+      "w": "구간",
+      "exposure": 48,
+      "slots": 19,
+      "communities": {
+        "dc_stock": 48
+      }
+    },
+    {
       "w": "정말",
       "exposure": 47,
       "slots": 21,
@@ -1138,14 +1147,6 @@
       "communities": {
         "dc_stock": 45,
         "dc_realestate": 1
-      }
-    },
-    {
-      "w": "구간",
-      "exposure": 46,
-      "slots": 18,
-      "communities": {
-        "dc_stock": 46
       }
     },
     {
@@ -1270,14 +1271,11 @@
       }
     },
     {
-      "w": "3년",
+      "w": "쇰낯",
       "exposure": 42,
-      "slots": 18,
+      "slots": 20,
       "communities": {
-        "dc_realestate": 6,
-        "inven": 22,
-        "ruliweb": 3,
-        "clien": 11
+        "humoruniv": 42
       }
     }
   ]
