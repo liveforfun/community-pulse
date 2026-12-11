@@ -210,6 +210,12 @@ function fetchJson(path) {
 
 // ===== 렌더 =====
 
+// 수집 대상에서 제외한 소스(더쿠·뽐뿌)는 과거 스냅샷·기간 집계에 상태 기록이 남아 있어도 표시하지 않는다
+function isActiveSource(s) {
+    const c = COMMUNITY_CONFIG[s.id];
+    return !(c && c.retired);
+}
+
 function renderCommunityPills() {
     el.communityTabs.innerHTML = '';
 
@@ -237,8 +243,9 @@ function renderCommunityPills() {
 
     const total = state.snapshot ? state.snapshot.itemCount : null;
     makePill('all', '전체보기', total);
+    // 보고 있는 기간에 수집된 글이 없는 커뮤니티는 버튼을 숨긴다(눌러도 빈 화면뿐이다)
     Object.values(COMMUNITY_CONFIG)
-        .filter(c => !c.retired || counts[c.id])
+        .filter(c => counts[c.id] > 0)
         .forEach(c => makePill(c.id, c.name, counts[c.id] === undefined ? null : counts[c.id]));
 }
 
@@ -247,7 +254,7 @@ function renderSourceStatus() {
 
     // 일별 요약·7일 종합은 기간 집계이므로 슬롯 단위 상태와 표기가 다르다
     if (state.snapshot.isDaily || state.snapshot.isWeekly) {
-        const chips = (state.snapshot.sourceSummary || []).map(s => {
+        const chips = (state.snapshot.sourceSummary || []).filter(isActiveSource).map(s => {
             const total = s.okCount + s.emptyCount + s.blockedCount + s.errorCount;
             const cls = s.okCount === total ? 'ok' : s.okCount === 0 ? 'error' : 'warn';
             return (
@@ -281,7 +288,8 @@ function renderSourceStatus() {
         return;
     }
 
-    const items = state.snapshot.sources.map(s => {
+    const sources = state.snapshot.sources.filter(isActiveSource);
+    const items = sources.map(s => {
         const label = STATUS_LABEL[s.status] || { text: s.status, cls: 'warn' };
         const provides = [];
         if (!s.provides.views) provides.push('조회수 미제공');
@@ -298,7 +306,7 @@ function renderSourceStatus() {
         );
     });
 
-    const okCount = state.snapshot.sources.filter(s => s.status === 'ok').length;
+    const okCount = sources.filter(s => s.status === 'ok').length;
 
     // 예약 실행이 건너뛰어져 간격이 벌어진 수집인지 밝힌다 — 순위 해석에 영향이 있다
     const win = windowInfo(state.snapshot);
@@ -316,7 +324,7 @@ function renderSourceStatus() {
         '<div class="source-status-head">' +
         '<span class="material-symbols-rounded">monitor_heart</span>' +
         '<strong>소스 수집 상태</strong>' +
-        '<span class="source-status-sum">' + okCount + ' / ' + state.snapshot.sources.length + ' 정상</span>' +
+        '<span class="source-status-sum">' + okCount + ' / ' + sources.length + ' 정상</span>' +
         '</div>' +
         '<div class="source-chips">' + items.join('') + '</div>' +
         windowNote;
