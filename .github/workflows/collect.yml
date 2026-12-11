@@ -24,6 +24,8 @@ concurrency:
 
 permissions:
   contents: write
+  # 체인 종료 시 자기 자신을 workflow_dispatch 로 다시 띄우기 위해 필요하다(아래 참고)
+  actions: write
 
 jobs:
   collect:
@@ -40,9 +42,9 @@ jobs:
       # 외부 의존성이 없으므로 npm install 이 필요 없다
       - name: 30분 간격 반복 수집
         env:
-          # 30분 슬롯 × 11회 ≈ 5.5시간. 잡 상한 6시간 안에 반드시 끝나야
+          # 30분 슬롯 × 10회 ≈ 5시간(+체인 교대 시 최대 30분 대기). 잡 상한 6시간 안에 반드시 끝나야
           # 마지막 커밋이 유실되지 않는다.
-          ITERATIONS: "11"
+          ITERATIONS: "10"
         run: |
           set -u
 
@@ -92,6 +94,18 @@ jobs:
             done
           }
 
+          # 직전 체인이 방금 이 슬롯을 수집했으면(체인 교대 직후) 같은 슬롯을 덮어쓰지 않고 다음 경계까지 기다린다
+          already_collected() {
+            node -e "
+              const s=require('./collector/snapshot');
+              let l=null; try{l=require('./data/latest.json').slot}catch(e){}
+              process.exit(l===s.slotOf(new Date()).label?0:1)"
+          }
+          if already_collected; then
+            echo "현재 슬롯은 직전 체인이 이미 수집했다 — 다음 슬롯부터 시작"
+            sleep_to_next_slot
+          fi
+
           for n in $(seq 1 "${ITERATIONS}"); do
             echo "───── 수집 ${n}/${ITERATIONS} ($(date -u '+%Y-%m-%d %H:%M:%S UTC')) ─────"
             # 전 소스 실패 시 exit 1 이지만, 상태 기록 자체가 데이터이므로 커밋은 계속한다.
@@ -103,4 +117,25 @@ jobs:
             fi
           done
 
-          echo "체인 종료 — 대기 중인 예약 실행이 이어받는다"
+          echo "체인 종료 — 다음 체인을 직접 띄운다"
+
+      # 체인을 끊김 없이 잇는다.
+      #
+      # 배경(2026-12 실측): "끝나면 pending 예약이 이어받는다"는 가정이 깨졌다. GitHub 이 schedule 을
+      # 드롭하는 탓에 체인 사이에 4~21시간 공백이 반복됐다(12/03 06:30 → 12/04 03:30, 12/04 08:30 → 18:30 …).
+      # workflow_dispatch 는 GITHUB_TOKEN 으로 호출해도 새 실행을 만드는 예외 이벤트라서,
+      # 체인 마지막에 자기 자신을 다시 띄우면 cron 드롭과 무관하게 계속 돈다.
+      # concurrency 그룹 덕분에 새 실행은 이 잡이 끝난 직후 시작한다. 실패해도 cron 이 안전망으로 남는다.
+      - name: 다음 체인 예약
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3; do
+            if gh workflow run collect.yml --repo "${GITHUB_REPOSITORY}" --ref "${GITHUB_REF_NAME}"; then
+              echo "다음 체인 예약 완료"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::다음 체인 예약 실패 — cron 안전망에 맡긴다"

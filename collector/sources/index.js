@@ -16,10 +16,8 @@ const dcinside = require('./dcinside');
 const SOURCES = [
     require('./ruliweb'),
     require('./instiz'),
-    require('./theqoo'),
     require('./clien'),
     require('./inven'),
-    require('./ppomppu'), // euc-kr
     require('./humoruniv'), // euc-kr
     dcinside.make('dc_stock', '디시 주식갤', 'neostock'),
     dcinside.make('dc_realestate', '디시 부동산갤', 'immovables')
@@ -32,7 +30,12 @@ const SOURCES = [
 const DISABLED_SOURCES = [
     { module: './fmkorea', name: '에펨코리아', reason: 'Actions IP 차단 (HTTP 430)' },
     { module: './todayhumor', name: '오늘의유머', reason: 'Actions IP 차단 (HTTP 403)' },
-    { module: './arcalive', name: '아카라이브', reason: 'Actions IP 차단 (HTTP 403)' }
+    { module: './arcalive', name: '아카라이브', reason: 'Actions IP 차단 (HTTP 403)' },
+    // 2026-12 확인: 가정용 IP 에서는 같은 요청이 200 + 정상 목록이지만 Actions 에서는
+    // 수집 이래 한 번도 빠짐없이 403 이었다(더쿠 ~100ms = Cloudflare WAF 가 데이터센터 IP 를 즉시 거절,
+    // 뽐뿌 = 자체 서버가 IP 대역으로 거절). UA 를 바꿔도 IP 기준이라 풀리지 않는다.
+    { module: './theqoo', name: '더쿠', reason: 'Actions IP 차단 (HTTP 403, Cloudflare)' },
+    { module: './ppomppu', name: '뽐뿌', reason: 'Actions IP 차단 (HTTP 403)' }
 ];
 
 module.exports = { SOURCES, DISABLED_SOURCES };

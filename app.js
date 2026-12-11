@@ -6,10 +6,12 @@
 const COMMUNITY_CONFIG = {
     ruliweb: { id: 'ruliweb', name: '루리웹', color: '#4d8fd6', bgColor: 'rgba(77,143,214,0.14)' },
     instiz: { id: 'instiz', name: '인스티즈', color: '#2b963a', bgColor: 'rgba(43,150,58,0.14)' },
-    theqoo: { id: 'theqoo', name: '더쿠', color: '#d9628f', bgColor: 'rgba(217,98,143,0.14)' },
+    // 더쿠·뽐뿌는 GitHub Actions IP 차단으로 수집 제외(collector/sources/index.js 참고).
+    // 과거 데이터 색상 표시용으로 설정만 남기고 필터 버튼은 숨긴다.
+    theqoo: { id: 'theqoo', name: '더쿠', color: '#d9628f', bgColor: 'rgba(217,98,143,0.14)', retired: true },
     clien: { id: 'clien', name: '클리앙', color: '#17a2a2', bgColor: 'rgba(23,162,162,0.14)' },
     inven: { id: 'inven', name: '인벤 오픈이슈', color: '#c0563b', bgColor: 'rgba(192,86,59,0.14)' },
-    ppomppu: { id: 'ppomppu', name: '뽐뿌', color: '#c99a1e', bgColor: 'rgba(201,154,30,0.14)' },
+    ppomppu: { id: 'ppomppu', name: '뽐뿌', color: '#c99a1e', bgColor: 'rgba(201,154,30,0.14)', retired: true },
     humoruniv: { id: 'humoruniv', name: '웃긴대학', color: '#7cb342', bgColor: 'rgba(124,179,66,0.14)' },
     dc_stock: { id: 'dc_stock', name: '디시 주식갤', color: '#6b7ce0', bgColor: 'rgba(107,124,224,0.14)' },
     dc_realestate: { id: 'dc_realestate', name: '디시 부동산갤', color: '#b07ce0', bgColor: 'rgba(176,124,224,0.14)' }
@@ -164,10 +166,46 @@ function formatSlot(slotLabel) {
     return m[2] + '/' + m[3] + ' ' + m[4] + ':' + m[5];
 }
 
-async function fetchJson(path) {
-    const res = await fetch(path + '?t=' + Date.now(), { cache: 'no-store' });
-    if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
-    return res.json();
+// 모바일 회선·배포 교체 순간에 요청 하나가 멈추거나 실패해도 화면 전체가 죽지 않게
+// 타임아웃 + 재시도를 건다. 같은 파일을 여러 번 받지 않게 진행 중 요청은 공유한다.
+const FETCH_TIMEOUT_MS = 10000;
+const FETCH_RETRIES = 2;
+const inflight = new Map();
+
+async function fetchOnce(path) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS) : null;
+    try {
+        // 1분 단위로만 캐시를 깬다(매 요청 고유 쿼리 대신) — 새로고침 연타·재시도가 캐시를 탄다
+        const bust = Math.floor(Date.now() / 60000);
+        const res = await fetch(path + '?t=' + bust, { cache: 'no-cache', signal: ctrl ? ctrl.signal : undefined });
+        if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
+        return await res.json();
+    } catch (err) {
+        if (err && err.name === 'AbortError') throw new Error(path + ' → 응답 시간 초과');
+        throw err;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+function fetchJson(path) {
+    if (inflight.has(path)) return inflight.get(path);
+    const p = (async () => {
+        let lastErr;
+        for (let attempt = 0; attempt <= FETCH_RETRIES; attempt++) {
+            if (attempt > 0) await new Promise(r => setTimeout(r, 800 * attempt));
+            try {
+                return await fetchOnce(path);
+            } catch (err) {
+                lastErr = err;
+            }
+        }
+        throw lastErr;
+    })();
+    inflight.set(path, p);
+    p.finally(() => inflight.delete(path)).catch(() => {});
+    return p;
 }
 
 // ===== 렌더 =====
@@ -199,7 +237,9 @@ function renderCommunityPills() {
 
     const total = state.snapshot ? state.snapshot.itemCount : null;
     makePill('all', '전체보기', total);
-    Object.values(COMMUNITY_CONFIG).forEach(c => makePill(c.id, c.name, counts[c.id] === undefined ? null : counts[c.id]));
+    Object.values(COMMUNITY_CONFIG)
+        .filter(c => !c.retired || counts[c.id])
+        .forEach(c => makePill(c.id, c.name, counts[c.id] === undefined ? null : counts[c.id]));
 }
 
 function renderSourceStatus() {
@@ -896,9 +936,9 @@ async function loadSnapshot(path) {
  * 7일 종합 TOP 10 을 불러온다 (기본 보기).
  * 30분 스냅샷과 형태가 다르므로 렌더 경로가 공유되도록 맞춰준다.
  */
-async function loadWeekly() {
+async function loadWeekly(preloaded) {
     try {
-        const w = await fetchJson('data/weekly.json');
+        const w = await (preloaded || fetchJson('data/weekly.json'));
         state.snapshot = {
             isWeekly: true,
             topN: WEEKLY_TOP_N,
@@ -969,6 +1009,10 @@ function renderAll() {
 async function loadAll() {
     el.refreshIcon.classList.add('icon-spin');
     try {
+        // 4개 파일을 한꺼번에 요청한다(예전에는 index·latest → keywords → weekly 순차라 왕복이 3번이었다)
+        const weeklyP = fetchJson('data/weekly.json');
+        weeklyP.catch(() => {});
+        const keywordsP = fetchJson('data/keywords.json').catch(() => null);
         const [index, latest] = await Promise.all([
             fetchJson('data/index.json'),
             fetchJson('data/latest.json')
@@ -977,14 +1021,10 @@ async function loadAll() {
         state.latest = latest;
 
         // 키워드 집계는 없어도 나머지 화면이 동작해야 한다
-        try {
-            state.keywords = await fetchJson('data/keywords.json');
-        } catch (e) {
-            state.keywords = null;
-        }
+        state.keywords = await keywordsP;
 
         // 기본 보기는 7일 종합 TOP 10. 실패 시 loadWeekly 가 최신 스냅샷으로 물러난다.
-        await loadWeekly();
+        await loadWeekly(weeklyP);
     } catch (err) {
         el.newsGrid.innerHTML =
             '<div class="empty-state">' +
@@ -1047,6 +1087,22 @@ function initApp() {
 
     loadAll();
     state.countdownTimer = setInterval(updateCountdown, 1000);
+
+    // 탭을 켜둔 채로 두거나 백그라운드에서 돌아왔을 때 새 슬롯이 올라왔으면 조용히 갱신한다
+    // 사용자가 과거 스냅샷을 보고 있으면 화면을 바꾸지 않는다(기본 보기일 때만 갱신).
+    const refreshIfStale = async () => {
+        if (document.hidden || !state.latest || !state.latest.capturedAt) return;
+        const age = Date.now() - Date.parse(state.latest.capturedAt);
+        if (age < (SLOT_MINUTES + 3) * 60000) return;
+        try {
+            const latest = await fetchJson('data/latest.json');
+            if (latest.slot === state.latest.slot) return;
+            if (state.snapshot && state.snapshot.isWeekly) loadAll();
+            else state.latest = latest;
+        } catch (e) { /* 다음 주기에 다시 시도 */ }
+    };
+    setInterval(refreshIfStale, 5 * 60000);
+    document.addEventListener('visibilitychange', refreshIfStale);
 }
 
 document.addEventListener('DOMContentLoaded', initApp);
