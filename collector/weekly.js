@@ -1,9 +1,9 @@
 'use strict';
 
-// 7일 종합 TOP 10.
+// 7일 종합 TOP 50.
 //
 // 30분 스냅샷이 각각 그 시점의 TOP 3 를 담는 것과 달리, 여기서는 창 전체에서
-// 가장 화제였던 글 10개를 뽑는다. 같은 글이 여러 슬롯에 반복 등장하므로
+// 가장 화제였던 글 50개를 뽑는다. 같은 글이 여러 슬롯에 반복 등장하므로
 // 정규화된 제목으로 중복을 합치고 **최고 점수를 찍은 시점(peakSlot)** 을 남긴다.
 
 const fs = require('fs');
@@ -11,7 +11,7 @@ const path = require('path');
 
 const { normalizeTitle } = require('./cluster');
 
-const TOP_N = 10;
+const TOP_N = 50;
 const WINDOW_DAYS = 7;
 
 function readJson(file, fallback) {

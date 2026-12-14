@@ -17,8 +17,9 @@ const COMMUNITY_CONFIG = {
     dc_realestate: { id: 'dc_realestate', name: '디시 부동산갤', color: '#b07ce0', bgColor: 'rgba(176,124,224,0.14)' }
 };
 
-const TOP_N = 3; // 30분 스냅샷·일별 요약 보기
-const WEEKLY_TOP_N = 10; // 7일 종합 보기 (기본)
+const TOP_N = 20; // 30분 스냅샷 보기
+const DAILY_TOP_N = 3; // 일별 요약 보기 (요약 파일에 3개만 저장된다)
+const WEEKLY_TOP_N = 50; // 7일 종합 보기 (기본)
 const SLOT_MINUTES = 30;
 
 const STATUS_LABEL = {
@@ -819,7 +820,7 @@ function renderSnapshotSelect() {
     el.snapshotSelect.innerHTML =
         weeklyOption +
         '<optgroup label="30분 단위 원본 (최근 ' + (state.index.retentionDays || 7) + '일) · TOP ' + TOP_N + '">' + slotOptions + '</optgroup>' +
-        (dayOptions ? '<optgroup label="일별 요약 (영구 보존) · TOP ' + TOP_N + '">' + dayOptions + '</optgroup>' : '');
+        (dayOptions ? '<optgroup label="일별 요약 (영구 보존) · TOP ' + DAILY_TOP_N + '">' + dayOptions + '</optgroup>' : '');
 }
 
 function renderTimeline() {
@@ -941,7 +942,7 @@ async function loadSnapshot(path) {
 }
 
 /**
- * 7일 종합 TOP 10 을 불러온다 (기본 보기).
+ * 7일 종합 TOP 50 을 불러온다 (기본 보기).
  * 30분 스냅샷과 형태가 다르므로 렌더 경로가 공유되도록 맞춰준다.
  */
 async function loadWeekly(preloaded) {
@@ -985,6 +986,7 @@ async function loadDaily(path) {
         const daily = await fetchJson('data/' + path);
         state.snapshot = {
             isDaily: true,
+            topN: DAILY_TOP_N,
             date: daily.date,
             slot: daily.date,
             capturedAt: daily.lastCapturedAt,
@@ -1031,7 +1033,7 @@ async function loadAll() {
         // 키워드 집계는 없어도 나머지 화면이 동작해야 한다
         state.keywords = await keywordsP;
 
-        // 기본 보기는 7일 종합 TOP 10. 실패 시 loadWeekly 가 최신 스냅샷으로 물러난다.
+        // 기본 보기는 7일 종합 TOP 50. 실패 시 loadWeekly 가 최신 스냅샷으로 물러난다.
         await loadWeekly(weeklyP);
     } catch (err) {
         el.newsGrid.innerHTML =

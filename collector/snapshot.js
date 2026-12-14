@@ -157,7 +157,7 @@ function save(snapshot) {
     const keywordSummary = keywords.build(DATA_DIR, slot.day, keywords.WINDOW_DAYS);
     writeJson(path.join(DATA_DIR, 'keywords.json'), keywordSummary);
 
-    // 7일 종합 TOP 10 (프론트의 기본 보기)
+    // 7일 종합 TOP 50 (프론트의 기본 보기)
     const weeklySummary = weekly.build(DATA_DIR, slot.day, weekly.WINDOW_DAYS);
     writeJson(path.join(DATA_DIR, 'weekly.json'), weeklySummary);
 

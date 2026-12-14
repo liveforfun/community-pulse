@@ -90,7 +90,7 @@ collector/
   time.js           작성시간 정규화 (사이트별 표기 → 절대 ISO)
   delta.js          직전 스냅샷 대비 증분 계산
   keywords.js       제목 토큰화 · 키워드 노출량 집계 (7일 창)
-  weekly.js         7일 종합 TOP 10 집계 (프론트 기본 보기)
+  weekly.js         7일 종합 TOP 50 집계 (프론트 기본 보기)
   sources/
     html.js         정규식 HTML 유틸 (태그 제거·엔티티 해제·숫자 추출)
     dcinside.js     주식갤·부동산갤 공용 파서
@@ -102,7 +102,7 @@ data/
   snapshots/<날짜>/<HHmm>.json   30분 단위 누적 스냅샷 (7일 보관)
   daily/<날짜>.json              일별 요약 (영구 보존)
   keywords.json             7일 키워드 노출량 집계
-  weekly.json               7일 종합 TOP 10 (기본 보기)
+  weekly.json               7일 종합 TOP 50 (기본 보기)
 index.html  app.js  styles.css   정적 프론트엔드 (빌드 없음)
 .github/workflows/collect.yml    30분 루프(+재시작용 cron)
 ```
@@ -254,7 +254,7 @@ score = (deltaViewsNorm ?? 0) + (deltaCommentsNorm ?? 0) × 100
                    "author": "…", "views": null, "comments": 964,
                    "recommends": 111, "postedAt": "1 분 전" } ] }
   ],
-  "clusters": [ "… 전체 클러스터 (프론트 필터가 TOP 3 를 재산출하는 데 사용) …" ]
+  "clusters": [ "… 전체 클러스터 (프론트가 TOP 20 을 재산출하는 데 사용) …" ]
 }
 ```
 
@@ -309,14 +309,14 @@ UI 의 "누적 수집 이력" 섹션은 30분 단위 원본과 일별 요약을 
 
 카드 상단에 커뮤니티 태그가 이미 있으므로 **"묶인 글" 목록에는 커뮤니티 이름·조회수·댓글수를 넣지 않는다** — 제목과 원문 링크만 둔다. 글 단위 지표는 30분 스냅샷 원본 JSON 에 그대로 남아 있다.
 
-## 보기 종류 — 기본은 7일 종합 TOP 10
+## 보기 종류 — 기본은 7일 종합 TOP 50
 
-상단 "수집 시점" 콤보에서 세 가지 데이터셋을 고를 수 있다. **페이지를 열면 7일 종합 TOP 10 이 기본으로 표시된다.**
+상단 "수집 시점" 콤보에서 세 가지 데이터셋을 고를 수 있다. **페이지를 열면 7일 종합 TOP 50 이 기본으로 표시된다.**
 
 | 보기 | 데이터 | 순위 | 후보 |
 |---|---|---|---|
-| **7일 종합** (기본) | `data/weekly.json` | **TOP 10** | 7일간 전체 클러스터 |
-| 30분 단위 원본 | `data/snapshots/…` | TOP 3 | 그 시점 클러스터 |
+| **7일 종합** (기본) | `data/weekly.json` | **TOP 50** | 7일간 전체 클러스터 |
+| 30분 단위 원본 | `data/snapshots/…` | TOP 20 | 그 시점 클러스터 |
 | 일별 요약 | `data/daily/…` | TOP 3 | 그날 TOP 3 |
 
 7일 종합(`collector/weekly.js`)은 창 안의 모든 스냅샷의 **전체 클러스터**를 후보로 삼는다. 같은 글이 여러 슬롯에 반복 등장하므로 정규화된 제목으로 중복을 합치고 **최고 점수를 찍은 시점(`peakSlot`)** 을 카드에 표시한다.
