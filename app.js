@@ -76,6 +76,7 @@ const el = {
     activeFilterName: document.getElementById('activeFilterName'),
     newsTotalCount: document.getElementById('newsTotalCount'),
     sourceStatus: document.getElementById('sourceStatus'),
+    unitSelect: document.getElementById('unitSelect'),
     snapshotSelect: document.getElementById('snapshotSelect'),
     latestBtn: document.getElementById('latestBtn'),
     searchInput: document.getElementById('searchInput'),
@@ -803,45 +804,70 @@ function renderKeywordSection() {
     else renderKeywordTable();
 }
 
+/** 현재 보기의 단위: 'week' | 'day' | 'slot' */
+function currentUnit() {
+    const snap = state.snapshot;
+    if (!snap) return 'week';
+    return snap.isWeekly ? 'week' : snap.isDaily ? 'day' : 'slot';
+}
+
+/** 단위별 첫 번째(가장 최근) 항목 값 */
+function firstValueOfUnit(unit) {
+    if (unit === 'week') return 'weekly';
+    if (unit === 'day') return ((state.index.days || [])[0] || {}).path || null;
+    return (state.index.slots[0] || {}).path || null;
+}
+
+function loadByValue(value) {
+    if (!value) return;
+    if (value === 'weekly') return loadWeekly();
+    if (value.indexOf('weeks/') === 0) return loadWeekly(null, value);
+    return value.indexOf('daily/') === 0 ? loadDaily(value) : loadSnapshot(value);
+}
+
+// 1단계: 단위(7일 / 1일 / 30분), 2단계: 그 단위 안의 시점
 function renderSnapshotSelect() {
     if (!state.index) return;
 
-    const slotOptions = state.index.slots
-        .map(s =>
-            '<option value="' + escapeHtml(s.path) + '"' +
-            (state.snapshot && !state.snapshot.isDaily && state.snapshot.slot === s.slot ? ' selected' : '') + '>' +
-            formatSlot(s.slot) + ' (' + s.okSources + '/' + s.totalSources + ' 정상, ' + s.itemCount + '건)' +
-            '</option>'
-        )
-        .join('');
-
-    const dayOptions = (state.index.days || [])
-        .slice(0, DAILY_VIEW_DAYS)
-        .map(d =>
-            '<option value="' + escapeHtml(d.path) + '"' +
-            (state.snapshot && state.snapshot.isDaily && state.snapshot.date === d.date ? ' selected' : '') + '>' +
-            formatDay(d.date) + ' 하루 (' + d.snapshotCount + '회 수집)' +
-            '</option>'
-        )
-        .join('');
-
     const snap = state.snapshot;
-    const weekOptions =
-        '<option value="weekly"' + (snap && snap.isWeekly && !snap.weekPath ? ' selected' : '') + '>' +
-        '최근 7일' + (state.weeklyRange ? ' (' + state.weeklyRange + ')' : '') +
-        '</option>' +
-        (state.index.weeks || [])
-            .map(w =>
-                '<option value="' + escapeHtml(w.path) + '"' + (snap && snap.weekPath === w.path ? ' selected' : '') + '>' +
-                formatDay(w.weekStart) + ' ~ ' + formatDay(w.weekEnd) + ' 주' +
-                '</option>'
+    const unit = currentUnit();
+    const days = (state.index.days || []).slice(0, DAILY_VIEW_DAYS);
+    const opt = (value, label, selected) =>
+        '<option value="' + escapeHtml(value) + '"' + (selected ? ' selected' : '') + '>' + escapeHtml(label) + '</option>';
+
+    el.unitSelect.innerHTML =
+        opt('week', '7일 단위 · TOP ' + WEEKLY_TOP_N, unit === 'week') +
+        (days.length ? opt('day', '1일 단위 · TOP ' + DAILY_TOP_N, unit === 'day') : '') +
+        opt('slot', '30분 단위 · TOP ' + TOP_N, unit === 'slot');
+
+    if (unit === 'week') {
+        el.snapshotSelect.innerHTML =
+            opt('weekly', '최근 7일' + (state.weeklyRange ? ' (' + state.weeklyRange + ')' : ''), snap && !snap.weekPath) +
+            (state.index.weeks || [])
+                .map(w => opt(w.path, formatDay(w.weekStart) + ' ~ ' + formatDay(w.weekEnd), snap && snap.weekPath === w.path))
+                .join('');
+    } else if (unit === 'day') {
+        el.snapshotSelect.innerHTML = days
+            .map(d => opt(d.path, formatDay(d.date) + ' (' + d.snapshotCount + '회 수집)', snap.date === d.date))
+            .join('');
+    } else {
+        // 30분 단위는 날짜별로 묶는다
+        const groups = [];
+        state.index.slots.forEach(s => {
+            const day = String(s.slot).slice(0, 10);
+            if (!groups.length || groups[groups.length - 1].day !== day) groups.push({ day, items: [] });
+            groups[groups.length - 1].items.push(s);
+        });
+        el.snapshotSelect.innerHTML = groups
+            .map(g =>
+                '<optgroup label="' + escapeHtml(formatDay(g.day)) + '">' +
+                g.items
+                    .map(s => opt(s.path, formatSlot(s.slot).slice(6) + ' (' + s.okSources + '/' + s.totalSources + ' 정상, ' + s.itemCount + '건)', snap.slot === s.slot))
+                    .join('') +
+                '</optgroup>'
             )
             .join('');
-
-    el.snapshotSelect.innerHTML =
-        '<optgroup label="7일 단위 · TOP ' + WEEKLY_TOP_N + '">' + weekOptions + '</optgroup>' +
-        (dayOptions ? '<optgroup label="1일 단위 (최근 ' + DAILY_VIEW_DAYS + '일) · TOP ' + DAILY_TOP_N + '">' + dayOptions + '</optgroup>' : '') +
-        '<optgroup label="30분 단위 (최근 ' + (state.index.retentionDays || 7) + '일) · TOP ' + TOP_N + '">' + slotOptions + '</optgroup>';
+    }
 }
 
 function renderTimeline() {
@@ -1081,12 +1107,9 @@ function initApp() {
     // 기본 보기(7일 종합)로 돌아가는 버튼
     el.latestBtn.onclick = () => loadWeekly();
 
-    el.snapshotSelect.onchange = e => {
-        const value = e.target.value;
-        if (value === 'weekly') return loadWeekly();
-        if (value.indexOf('weeks/') === 0) return loadWeekly(null, value);
-        return value.indexOf('daily/') === 0 ? loadDaily(value) : loadSnapshot(value);
-    };
+    // 단위를 바꾸면 그 단위의 가장 최근 시점을 연다
+    el.unitSelect.onchange = e => loadByValue(firstValueOfUnit(e.target.value));
+    el.snapshotSelect.onchange = e => loadByValue(e.target.value);
 
     el.searchInput.oninput = e => {
         state.query = e.target.value.trim();

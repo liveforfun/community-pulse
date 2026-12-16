@@ -1136,6 +1136,10 @@ body {
     cursor: pointer;
 }
 
+.history-select.unit-select {
+    min-width: 150px;
+}
+
 /* --- 소스 수집 상태 패널 --- */
 .source-status {
     padding: 16px 20px;
@@ -1513,6 +1517,7 @@ a.timeline-open:hover .timeline-top1 {
 @media (max-width: 720px) {
     .card-metrics { grid-template-columns: 1fr 1fr; }
     .history-select { min-width: 0; width: 100%; }
+    .history-select.unit-select { min-width: 0; }
     .timeline-open { grid-template-columns: 74px 1fr; }
     .timeline-meta { display: none; }
 }
