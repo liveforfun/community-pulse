@@ -9,10 +9,12 @@
 const fs = require('fs');
 const path = require('path');
 
-const { normalizeTitle } = require('./cluster');
+const { normalizeTitle, slimItems } = require('./cluster');
 
 const TOP_N = 50;
 const WINDOW_DAYS = 7;
+// 최근 7일(매 수집마다 갱신) 외에 지난 주(월~일)를 몇 주까지 보관·노출할지
+const ARCHIVE_WEEKS = 3;
 
 function readJson(file, fallback) {
     try {
@@ -46,7 +48,7 @@ function consider(bestByTitle, cluster, slotLabel) {
         memberCount: cluster.memberCount,
         communities: cluster.communities,
         peakSlot: slotLabel,
-        items: cluster.items
+        items: slimItems(cluster.items)
     });
 }
 
@@ -84,6 +86,8 @@ function build(dataDir, todayDay, windowDays) {
     const sourceAgg = {};
     const daysUsed = [];
     const partialDays = [];
+    // 원본 대신 일별 요약으로 읽은 날. 요약은 그날 상위권만 담으므로 candidateCount 가 작아진다.
+    const dailyDays = [];
     let snapshotCount = 0;
     let itemCountTotal = 0;
     // 점수 체계가 누적 → 증분으로 바뀌었다. 두 방식은 스케일이 완전히 달라서
@@ -153,10 +157,17 @@ function build(dataDir, todayDay, windowDays) {
                 agg.errorCount += s.errorCount || 0;
                 agg.itemCountTotal += s.itemCountTotal || 0;
             });
-            (daily.top || []).forEach(c => consider(bestByTitle, c, c.peakSlot || daily.date));
+            // 커뮤니티별 순위도 후보에 넣어야 커뮤니티 필터의 TOP N 이 원본으로 집계한 것과 같아진다.
+            // (전체 TOP 에 없는 커뮤니티 글은 byCommunity 에만 있다. 겹치는 글은 consider 가 합친다)
+            (daily.top || [])
+                .concat(...Object.values(daily.byCommunity || {}))
+                .forEach(c => consider(bestByTitle, c, c.peakSlot || daily.date));
 
             daysUsed.push(day);
-            partialDays.push(day); // 후보가 TOP 3 로 제한된 날
+            dailyDays.push(day);
+            // 요약이 TOP 50 이면 이 날의 후보는 정확하다(rollup.js 머리말 참고).
+            // 그보다 적게 남긴 옛 요약(TOP 3)만 후보가 잘린 날로 표시한다.
+            if ((daily.topN || 3) < TOP_N) partialDays.push(day);
         });
 
     const ranked = Array.from(bestByTitle.values()).sort((a, b) => b.score - a.score);
@@ -182,8 +193,9 @@ function build(dataDir, todayDay, windowDays) {
         fromDay: daysUsed.length ? daysUsed[0] : null,
         toDay: daysUsed.length ? daysUsed[daysUsed.length - 1] : null,
         daysUsed,
-        // 원본이 삭제되어 후보가 TOP 3 로 제한된 날 — UI 가 이 사실을 밝힐 수 있게 한다
+        // 옛 일별 요약(TOP 3)으로 읽어 후보가 제한된 날 — UI 가 이 사실을 밝힐 수 있게 한다
         partialDays,
+        dailyDays,
         snapshotCount,
         // 점수 체계 전환 이전(누적 점수) 스냅샷 수 — 순위 후보에서 제외했다
         legacySnapshotCount,
@@ -195,4 +207,71 @@ function build(dataDir, todayDay, windowDays) {
     };
 }
 
-module.exports = { build, TOP_N, WINDOW_DAYS };
+function writeJson(file, obj) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n', 'utf8');
+}
+
+function addDays(day, n) {
+    const d = new Date(day + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+}
+
+/** day 가 속한 주(월~일)의 월요일 */
+function mondayOf(day) {
+    const dow = new Date(day + 'T00:00:00Z').getUTCDay(); // 0=일
+    return addDays(day, -((dow + 6) % 7));
+}
+
+/**
+ * 지난 주(월~일) 종합을 data/weeks/<월요일>.json 으로 한 번만 만든다.
+ *
+ * 끝난 주는 결과가 바뀌지 않으므로 매 수집마다 다시 쓰지 않는다(최근 7일 weekly.json 과 다른 점).
+ * 일요일의 일별 요약은 월요일 첫 수집에서 만들어지므로, 그 뒤에 호출해야 한다.
+ * @returns {string[]} 새로 만든 주의 월요일 목록
+ */
+function buildMissingWeeks(dataDir, todayDay, count) {
+    const created = [];
+    const thisMonday = mondayOf(todayDay);
+    for (let i = 1; i <= (count || ARCHIVE_WEEKS); i++) {
+        const monday = addDays(thisMonday, -7 * i);
+        const target = path.join(dataDir, 'weeks', monday + '.json');
+        if (fs.existsSync(target)) continue;
+        const summary = build(dataDir, addDays(monday, 6), 7);
+        if (!summary.daysUsed.length) continue;
+        summary.kind = 'week';
+        summary.weekStart = monday;
+        summary.weekEnd = addDays(monday, 6);
+        writeJson(target, summary);
+        created.push(monday);
+    }
+    return created;
+}
+
+/** 인덱스용 주 목록 (최신순, 최근 ARCHIVE_WEEKS 주) */
+function listWeeks(dataDir) {
+    const dir = path.join(dataDir, 'weeks');
+    if (!fs.existsSync(dir)) return [];
+    return fs
+        .readdirSync(dir)
+        .filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+        .sort()
+        .reverse()
+        .slice(0, ARCHIVE_WEEKS)
+        .map(f => {
+            const w = readJson(path.join(dir, f), null);
+            if (!w) return null;
+            return {
+                weekStart: w.weekStart,
+                weekEnd: w.weekEnd,
+                path: 'weeks/' + f,
+                snapshotCount: w.snapshotCount,
+                itemCountTotal: w.itemCountTotal,
+                top1: w.top.length > 0 ? w.top[0].title : null
+            };
+        })
+        .filter(Boolean);
+}
+
+module.exports = { build, buildMissingWeeks, listWeeks, mondayOf, addDays, TOP_N, WINDOW_DAYS, ARCHIVE_WEEKS };

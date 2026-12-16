@@ -118,6 +118,8 @@ function save(snapshot) {
 
     // 순서가 중요하다: 롤업을 먼저 만들고 나서 원본을 지운다.
     const createdRollups = rollup.buildMissing(DATA_DIR, slot.day);
+    // 지난 주 종합은 일별 요약(특히 일요일)이 생긴 뒤에 만든다
+    const createdWeeks = weekly.buildMissingWeeks(DATA_DIR, slot.day);
     const pruned = prune(now);
     const removedDays = pruned.removed;
 
@@ -149,7 +151,9 @@ function save(snapshot) {
         retentionDays: RETENTION_DAYS,
         slots: slots.slice(0, MAX_INDEX_SLOTS),
         // 일별 요약은 삭제하지 않는다 — 영구 보존 이력
-        days: rollup.listDaily(DATA_DIR)
+        days: rollup.listDaily(DATA_DIR),
+        // 지난 주(월~일) 종합 — 최근 7일(weekly.json)과 함께 "7일 단위" 보기로 노출된다
+        weeks: weekly.listWeeks(DATA_DIR)
     });
 
     // 키워드 집계. 창 크기는 keywords.WINDOW_DAYS 가 정한다(원본 보관 기간과 별개).
@@ -167,6 +171,7 @@ function save(snapshot) {
         removedDays,
         keptWithoutRollup: pruned.keptWithoutRollup,
         createdRollups,
+        createdWeeks,
         keywordSummary,
         weeklySummary
     };

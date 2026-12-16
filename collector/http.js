@@ -17,6 +17,21 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/**
+ * 응답이 스스로 밝힌 인코딩을 찾는다: Content-Type 헤더 → 본문 앞부분의 <meta charset>.
+ *
+ * 소스 설정의 encoding 은 "밝힌 게 없을 때"의 기본값일 뿐이다. 웃긴대학이 2026-11-26 경
+ * euc-kr → utf-8 로 바꿨는데 설정값을 고정으로 믿은 탓에 3주간 제목이 전부 깨져 저장됐다
+ * (잘못 읽힌 바이트는 이미 손실돼 복원할 수 없었다).
+ */
+function declaredCharset(headers, buf) {
+    const fromHeader = /charset\s*=\s*["']?([\w-]+)/i.exec((headers && headers['content-type']) || '');
+    if (fromHeader) return fromHeader[1].toLowerCase();
+    const head = buf.slice(0, 4096).toString('latin1');
+    const fromMeta = /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(head);
+    return fromMeta ? fromMeta[1].toLowerCase() : null;
+}
+
 // 사이트마다 인코딩이 다르다. Node 16 은 full-icu 를 포함하므로 TextDecoder 로 euc-kr 을 읽는다.
 function decodeBody(buf, encoding) {
     if (!encoding || encoding === 'utf-8' || encoding === 'utf8') return buf.toString('utf8');
@@ -65,7 +80,8 @@ function once(url, timeoutMs, redirectsLeft, encoding) {
                 const chunks = [];
                 res.on('data', chunk => chunks.push(chunk));
                 res.on('end', () => {
-                    const body = decodeBody(Buffer.concat(chunks), encoding);
+                    const buf = Buffer.concat(chunks);
+                    const body = decodeBody(buf, declaredCharset(res.headers, buf) || encoding);
                     resolve({
                         ok: status >= 200 && status < 300,
                         status,
@@ -104,4 +120,4 @@ async function get(url, options) {
     return last;
 }
 
-module.exports = { get, sleep, USER_AGENT, REQUEST_DELAY_MS };
+module.exports = { get, sleep, declaredCharset, USER_AGENT, REQUEST_DELAY_MS };

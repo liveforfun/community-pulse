@@ -18,7 +18,8 @@ const COMMUNITY_CONFIG = {
 };
 
 const TOP_N = 20; // 30분 스냅샷 보기
-const DAILY_TOP_N = 3; // 일별 요약 보기 (요약 파일에 3개만 저장된다)
+const DAILY_TOP_N = 50; // 일별 요약 보기 (2026-12-16 이전 요약은 3개만 저장돼 있다)
+const DAILY_VIEW_DAYS = 30; // 1일 단위 보기에 노출할 최근 일수
 const WEEKLY_TOP_N = 50; // 7일 종합 보기 (기본)
 const SLOT_MINUTES = 30;
 
@@ -165,6 +166,15 @@ function formatSlot(slotLabel) {
     const m = String(slotLabel).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
     if (!m) return slotLabel;
     return m[2] + '/' + m[3] + ' ' + m[4] + ':' + m[5];
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function formatDay(day) {
+    // "2026-12-14" → "12/14(월)"
+    const m = String(day || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return day || '?';
+    return m[2] + '/' + m[3] + '(' + WEEKDAYS[new Date(day + 'T00:00:00Z').getUTCDay()] + ')';
 }
 
 // 모바일 회선·배포 교체 순간에 요청 하나가 멈추거나 실패해도 화면 전체가 죽지 않게
@@ -384,9 +394,12 @@ function renderFeed() {
     if (!state.snapshot) {
         el.newsTotalCount.textContent = '-';
     } else if (state.snapshot.isWeekly) {
+        // 일별 요약으로 읽은 날이 섞이면 후보 수가 그날 상위권만큼으로 줄어 의미가 달라진다 — 표기하지 않는다
         el.newsTotalCount.textContent =
-            '7일 누적 ' + state.snapshot.itemCount.toLocaleString() + '건 · 후보 ' +
-            state.snapshot.candidateCount.toLocaleString() + '개 중 최고 화제글';
+            '7일 누적 ' + state.snapshot.itemCount.toLocaleString() + '건' +
+            (state.snapshot.dailyDays.length
+                ? ' 중 최고 화제글'
+                : ' · 후보 ' + state.snapshot.candidateCount.toLocaleString() + '개 중 최고 화제글');
     } else if (state.snapshot.isDaily) {
         el.newsTotalCount.textContent =
             '하루 누적 ' + state.snapshot.itemCount.toLocaleString() + '건 중 최고 화제글';
@@ -803,24 +816,32 @@ function renderSnapshotSelect() {
         .join('');
 
     const dayOptions = (state.index.days || [])
+        .slice(0, DAILY_VIEW_DAYS)
         .map(d =>
             '<option value="' + escapeHtml(d.path) + '"' +
             (state.snapshot && state.snapshot.isDaily && state.snapshot.date === d.date ? ' selected' : '') + '>' +
-            d.date + ' 요약 (' + d.snapshotCount + '회 수집)' +
+            formatDay(d.date) + ' 하루 (' + d.snapshotCount + '회 수집)' +
             '</option>'
         )
         .join('');
 
-    const weeklyOption =
-        '<optgroup label="기간 종합">' +
-        '<option value="weekly"' + (state.snapshot && state.snapshot.isWeekly ? ' selected' : '') + '>' +
-        '7일 종합 TOP ' + WEEKLY_TOP_N +
-        '</option></optgroup>';
+    const snap = state.snapshot;
+    const weekOptions =
+        '<option value="weekly"' + (snap && snap.isWeekly && !snap.weekPath ? ' selected' : '') + '>' +
+        '최근 7일' + (state.weeklyRange ? ' (' + state.weeklyRange + ')' : '') +
+        '</option>' +
+        (state.index.weeks || [])
+            .map(w =>
+                '<option value="' + escapeHtml(w.path) + '"' + (snap && snap.weekPath === w.path ? ' selected' : '') + '>' +
+                formatDay(w.weekStart) + ' ~ ' + formatDay(w.weekEnd) + ' 주' +
+                '</option>'
+            )
+            .join('');
 
     el.snapshotSelect.innerHTML =
-        weeklyOption +
-        '<optgroup label="30분 단위 원본 (최근 ' + (state.index.retentionDays || 7) + '일) · TOP ' + TOP_N + '">' + slotOptions + '</optgroup>' +
-        (dayOptions ? '<optgroup label="일별 요약 (영구 보존) · TOP ' + DAILY_TOP_N + '">' + dayOptions + '</optgroup>' : '');
+        '<optgroup label="7일 단위 · TOP ' + WEEKLY_TOP_N + '">' + weekOptions + '</optgroup>' +
+        (dayOptions ? '<optgroup label="1일 단위 (최근 ' + DAILY_VIEW_DAYS + '일) · TOP ' + DAILY_TOP_N + '">' + dayOptions + '</optgroup>' : '') +
+        '<optgroup label="30분 단위 (최근 ' + (state.index.retentionDays || 7) + '일) · TOP ' + TOP_N + '">' + slotOptions + '</optgroup>';
 }
 
 function renderTimeline() {
@@ -942,14 +963,18 @@ async function loadSnapshot(path) {
 }
 
 /**
- * 7일 종합 TOP 50 을 불러온다 (기본 보기).
+ * 7일 종합 TOP 50 을 불러온다. 인자가 없으면 최근 7일(기본 보기),
+ * weekPath('weeks/<월요일>.json')를 주면 지난 주(월~일) 종합이다.
  * 30분 스냅샷과 형태가 다르므로 렌더 경로가 공유되도록 맞춰준다.
  */
-async function loadWeekly(preloaded) {
+async function loadWeekly(preloaded, weekPath) {
     try {
-        const w = await (preloaded || fetchJson('data/weekly.json'));
+        const w = await (preloaded || fetchJson('data/' + (weekPath || 'weekly.json')));
+        if (!weekPath) state.weeklyRange = formatDay(w.fromDay) + ' ~ ' + formatDay(w.toDay);
         state.snapshot = {
             isWeekly: true,
+            weekPath: weekPath || null,
+            dailyDays: w.dailyDays || [],
             topN: WEEKLY_TOP_N,
             slot: 'weekly',
             fromDay: w.fromDay,
@@ -979,7 +1004,7 @@ async function loadWeekly(preloaded) {
 
 /**
  * 일별 요약을 불러온다. 30분 스냅샷과 형태가 달라 렌더 경로가 공유되도록 맞춰준다.
- * (요약에는 전체 클러스터가 없고 그날의 TOP 3 만 있다 — 용량 통제를 위한 의도된 손실)
+ * (요약에는 전체 클러스터가 없고 그날의 TOP 50 만 있다 — 2026-12-16 이전 요약은 TOP 3)
  */
 async function loadDaily(path) {
     try {
@@ -1059,6 +1084,7 @@ function initApp() {
     el.snapshotSelect.onchange = e => {
         const value = e.target.value;
         if (value === 'weekly') return loadWeekly();
+        if (value.indexOf('weeks/') === 0) return loadWeekly(null, value);
         return value.indexOf('daily/') === 0 ? loadDaily(value) : loadSnapshot(value);
     };
 
@@ -1107,7 +1133,7 @@ function initApp() {
         try {
             const latest = await fetchJson('data/latest.json');
             if (latest.slot === state.latest.slot) return;
-            if (state.snapshot && state.snapshot.isWeekly) loadAll();
+            if (state.snapshot && state.snapshot.isWeekly && !state.snapshot.weekPath) loadAll();
             else state.latest = latest;
         } catch (e) { /* 다음 주기에 다시 시도 */ }
     };

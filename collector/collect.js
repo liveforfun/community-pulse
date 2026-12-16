@@ -235,6 +235,9 @@ async function main() {
     if (saved.createdRollups.length > 0) {
         console.log('일별요약  : ' + saved.createdRollups.join(', ') + ' 생성 (영구 보존)');
     }
+    if (saved.createdWeeks.length > 0) {
+        console.log('주간종합  : ' + saved.createdWeeks.join(', ') + ' 주 생성');
+    }
     if (saved.removedDays.length > 0) {
         console.log('보관정리  : ' + saved.removedDays.join(', ') + ' 원본 삭제 (요약 보존됨)');
     }

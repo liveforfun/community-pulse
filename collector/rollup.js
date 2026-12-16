@@ -3,16 +3,21 @@
 // 일별 요약 롤업.
 //
 // 30분 단위 원본 스냅샷은 7일만 보관하지만(용량·커밋 수 통제), 이력 자체는 영구히 남겨야 한다.
-// 그래서 "완료된 날"마다 그날의 TOP 3 와 슬롯 목록을 요약 파일로 압축해 보관한다.
+// 그래서 "완료된 날"마다 그날의 TOP 50(전체·커뮤니티별)과 슬롯 목록을 요약 파일로 압축해 보관한다.
 // 원본 삭제는 반드시 롤업이 존재하는 날에만 허용한다(snapshot.js 의 prune 참조).
+//
+// TOP 50 인 이유: 7일 종합(weekly.js)이 원본이 지워진 날을 일별 요약으로 대신 읽는다.
+// 주간 점수는 "주 안의 최고 점수"이므로, 주간 TOP 50 에 드는 글은 최고점을 찍은 그날에도
+// 반드시 일별 TOP 50 안에 있다. 즉 일별 TOP 50 만 남겨도 지난 주의 TOP 50 을 정확히 다시 만들 수 있다.
+// (2026-12-16 이전 요약은 TOP 3 였다. 최근 30일치는 git 이력의 원본으로 다시 만들었다.)
 
 const fs = require('fs');
 const path = require('path');
 
-const { normalizeTitle } = require('./cluster');
+const { normalizeTitle, slimItems } = require('./cluster');
 const keywords = require('./keywords');
 
-const DAILY_TOP_N = 3;
+const DAILY_TOP_N = 50;
 const DAILY_KEYWORD_LIMIT = 200;
 
 function readJson(file, fallback) {
@@ -107,7 +112,7 @@ function buildDaily(dataDir, day) {
                     memberCount: cluster.memberCount,
                     communities: cluster.communities,
                     peakSlot: snap.slot,
-                    items: cluster.items
+                    items: slimItems(cluster.items)
                 });
             }
         });
@@ -133,6 +138,8 @@ function buildDaily(dataDir, day) {
     return {
         date: day,
         kind: 'daily',
+        // 몇 위까지 남겼는지. 이 필드가 없는 옛 요약은 TOP 3 다(weekly.js 가 정확도 판단에 쓴다).
+        topN: DAILY_TOP_N,
         snapshotCount: slots.length,
         firstCapturedAt: slots.length ? slots[0].capturedAt : null,
         lastCapturedAt: slots.length ? slots[slots.length - 1].capturedAt : null,

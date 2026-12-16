@@ -113,7 +113,17 @@ function clusterItems(items, threshold) {
     }));
 }
 
+/**
+ * 기간 집계(일별·주별)에 보관할 글 정보만 남긴다. 화면은 글의 제목·원문 링크·커뮤니티만 쓴다.
+ * 글 단위 조회수·댓글수 등은 30분 원본(7일 보관)과 git 이력에 남아 있다.
+ * TOP 50 × 커뮤니티별 TOP 50 을 영구 보관하므로 이걸 줄이지 않으면 하루 600KB 가 된다.
+ */
+function slimItems(items) {
+    return (items || []).map(i => ({ community: i.community, title: i.title, url: i.url }));
+}
+
 module.exports = {
+    slimItems,
     normalizeTitle,
     bigrams,
     jaccard,

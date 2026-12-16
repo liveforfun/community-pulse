@@ -3,7 +3,8 @@
 const { text, toInt, all } = require('./html');
 
 // 웃긴대학 베스트(pds). robots.txt 에 이 경로 관련 금지 규칙이 없다.
-// **인코딩이 euc-kr 이다.**
+// 예전에는 euc-kr 이었고 2026-11-26 경 utf-8 로 바뀌었다. 아래 encoding 은 페이지가
+// charset 을 밝히지 않을 때만 쓰는 기본값이다(http.js 의 declaredCharset 참고).
 // 조회수·댓글수 모두 목록에서 제공한다.
 //
 // 행 안에 프로필 아이콘용 <table> 이 중첩되어 있어 <tr>…</tr> 정규식이 행 중간에서 끊긴다.
