@@ -39,9 +39,18 @@ jobs:
         with:
           node-version: "20"
 
-      # 외부 의존성이 없으므로 npm install 이 필요 없다
+      # 키워드(위쪽 "이번 수집 빈출 키워드", 아래쪽 "7일간 키워드 노출량")는 Claude 로 뽑는다.
+      # Claude Code CLI 의 비대화 모드(claude -p)를 쓰고, 인증은 저장소 Secrets 의 CLAUDE_CODE_OAUTH_TOKEN
+      # (구독 계정에서 `claude setup-token` 으로 발급)이다. 설치나 호출이 실패해도 수집은 계속되고
+      # 화면은 기존 토큰 방식 키워드로 물러난다. 수집기 자체는 외부 의존성이 없다.
+      - name: Claude Code CLI 설치 (AI 키워드)
+        continue-on-error: true
+        run: npm install -g @anthropic-ai/claude-code && claude --version
+
       - name: 30분 간격 반복 수집
         env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_MODEL: sonnet
           # 30분 슬롯 × 10회 ≈ 5시간(+체인 교대 시 최대 30분 대기). 잡 상한 6시간 안에 반드시 끝나야
           # 마지막 커밋이 유실되지 않는다.
           ITERATIONS: "10"

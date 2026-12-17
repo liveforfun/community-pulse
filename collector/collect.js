@@ -10,6 +10,7 @@ const { SOURCES } = require('./sources');
 const { clusterItems, SIMILARITY_THRESHOLD } = require('./cluster');
 const { scoreCluster } = require('./score');
 const keywords = require('./keywords');
+const llmKeywords = require('./llm-keywords');
 const snapshotStore = require('./snapshot');
 const delta = require('./delta');
 const { normalizePostedAt } = require('./time');
@@ -209,7 +210,20 @@ async function main() {
         keywords: keywords.summarizeSnapshot(allItems)
     };
 
+    // Claude 키워드 (위쪽 "이번 수집 빈출 키워드"). 못 쓰면 필드를 넣지 않고 화면은 기존 keywords 를 쓴다.
+    const llm = await llmKeywords.snapshotKeywords(allItems).catch(err => {
+        console.log('  [30분 키워드] 실패: ' + err.message);
+        return null;
+    });
+    if (llm) snapshot.llmKeywords = llm;
+
     const saved = snapshotStore.save(snapshot);
+
+    // Claude 키워드 사전(필요 시 갱신) + 7일 노출량 (아래쪽 "7일간 키워드 노출량")
+    const llmWeekly = await llmKeywords.updateWeekly(snapshotStore.DATA_DIR, slot.day, capturedAt).catch(err => {
+        console.log('  [7일 키워드] 실패: ' + err.message);
+        return null;
+    });
 
     console.log('');
     console.log('슬롯      : ' + snapshot.slot);
@@ -232,6 +246,10 @@ async function main() {
         (saved.weeklySummary.partialDays.length > 0
             ? ' · 원본 없는 날 ' + saved.weeklySummary.partialDays.length + '일은 후보 제한'
             : ''));
+    console.log('AI 키워드: 30분 ' + (llm ? llm.keywords.length + '개' : '없음 (기존 방식 사용)') +
+        ' · 7일 ' + (llmWeekly
+            ? llmWeekly.summary.keywordCount + '개' + (llmWeekly.refreshed ? ' (사전 새로 만듦)' : '')
+            : '없음 (기존 방식 사용)'));
     if (saved.createdRollups.length > 0) {
         console.log('일별요약  : ' + saved.createdRollups.join(', ') + ' 생성 (영구 보존)');
     }

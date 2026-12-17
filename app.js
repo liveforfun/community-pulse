@@ -18,6 +18,7 @@ const COMMUNITY_CONFIG = {
 };
 
 const TOP_N = 20; // 30분 스냅샷 보기
+const TRENDING_LIMIT = 12; // 이번 수집 빈출 키워드 개수
 const DAILY_TOP_N = 50; // 일별 요약 보기 (2026-12-16 이전 요약은 3개만 저장돼 있다)
 const DAILY_VIEW_DAYS = 30; // 1일 단위 보기에 노출할 최근 일수
 const WEEKLY_TOP_N = 50; // 7일 종합 보기 (기본)
@@ -505,9 +506,29 @@ function renderFeed() {
         .join('');
 }
 
-/** 클러스터 대표 제목에서 빈출 토큰을 뽑는다 (수집된 실데이터 기반) */
+/**
+ * 이번 수집 빈출 키워드. 수집기가 Claude 로 뽑아 둔 키워드(llmKeywords)가 있으면 그것을 쓴다.
+ * 30분 스냅샷을 보고 있으면 그 스냅샷의 것을, 7일·1일 보기에서는 가장 최근 수집의 것을 쓴다.
+ * 없으면(옛 스냅샷, Claude 호출 실패) 클러스터 대표 제목에서 빈출 토큰을 뽑는다.
+ */
+function llmTrendingKeywords() {
+    const snap = state.snapshot;
+    const source = snap && !snap.isWeekly && !snap.isDaily ? snap : state.latest;
+    const llm = source && source.llmKeywords;
+    if (!llm || !Array.isArray(llm.keywords) || llm.keywords.length === 0) return null;
+    // 2건 이상 다뤄진 것을 먼저, 모자라면 1건짜리로 채운다
+    const multi = llm.keywords.filter(k => k.n > 1);
+    return multi.concat(llm.keywords.filter(k => k.n <= 1)).slice(0, TRENDING_LIMIT);
+}
+
 function renderTrendingKeywords() {
     if (!state.snapshot) return;
+
+    const llmTop = llmTrendingKeywords();
+    if (llmTop) {
+        renderTrendingTags(llmTop);
+        return;
+    }
 
     const STOP = ['그리고', '하지만', '있는', '없는', '진짜', '이거', '그거', '요즘', '지금', '너무', '오늘'];
     const counts = {};
@@ -527,13 +548,17 @@ function renderTrendingKeywords() {
         .map(w => ({ w, n: counts[w] }))
         .filter(x => x.n > 1)
         .sort((a, b) => b.n - a.n)
-        .slice(0, 12);
+        .slice(0, TRENDING_LIMIT);
 
     if (top.length === 0) {
         el.trendingKeywords.innerHTML = '<span class="trending-empty">2회 이상 등장한 키워드가 없습니다</span>';
         return;
     }
 
+    renderTrendingTags(top);
+}
+
+function renderTrendingTags(top) {
     el.trendingKeywords.innerHTML = top
         .map(x =>
             '<button class="trending-tag" data-keyword="' + escapeHtml(x.w) + '">' +
@@ -793,7 +818,8 @@ function renderKeywordSection() {
     const k = state.keywords;
     el.keywordSubtitle.textContent =
         (k.fromDay || '?') + ' ~ ' + (k.toDay || '?') +
-        ' · ' + k.daysUsed.length + '일 · 스냅샷 ' + k.snapshotCount.toLocaleString() + '건 집계 · 키워드 ' + k.keywordCount + '개';
+        ' · ' + k.daysUsed.length + '일 · 스냅샷 ' + k.snapshotCount.toLocaleString() + '건 집계 · 키워드 ' + k.keywordCount + '개' +
+        (k.vocabGeneratedAt ? ' · Claude 키워드 사전 (' + formatSlot(new Date(Date.parse(k.vocabGeneratedAt) + 9 * 3600000).toISOString()) + ' 갱신)' : '');
 
     el.keywordCloud.classList.toggle('hidden', state.keywordView !== 'cloud');
     el.keywordBar.classList.toggle('hidden', state.keywordView !== 'bar');
@@ -1073,7 +1099,10 @@ async function loadAll() {
         // 4개 파일을 한꺼번에 요청한다(예전에는 index·latest → keywords → weekly 순차라 왕복이 3번이었다)
         const weeklyP = fetchJson('data/weekly.json');
         weeklyP.catch(() => {});
-        const keywordsP = fetchJson('data/keywords.json').catch(() => null);
+        // 7일 키워드: 수집기가 Claude 키워드 사전으로 센 결과가 있으면 그것을, 없으면 기존 토큰 방식
+        const keywordsP = fetchJson('data/keywords-llm.json')
+            .catch(() => fetchJson('data/keywords.json'))
+            .catch(() => null);
         const [index, latest] = await Promise.all([
             fetchJson('data/index.json'),
             fetchJson('data/latest.json')
