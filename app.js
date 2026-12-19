@@ -1169,16 +1169,22 @@ function renderVanish(v) {
         ? vanishBars(life, b => b.n, maxLife, b => v.deleted ? ((b.n / v.deleted) * 100).toFixed(0) + '%' : '')
         : '<p class="vanish-empty">아직 삭제가 확인된 글이 없습니다.</p>';
 
-    el.vanishKeywords.innerHTML = (v.keywords || []).length
-        ? '<span class="label">삭제가 몰린 주제</span>' + v.keywords.map(k =>
-            '<span class="vanish-chip">' + escapeHtml(k.w) + '<b>' + k.n + '</b></span>').join('')
+    const kws = v.keywords || [];
+    el.vanishKeywords.innerHTML = v.deleted > 0
+        ? '<h3 class="vanish-h3">삭제된 글의 주제 키워드</h3>' + (kws.length
+            ? '<div class="vanish-chips">' + kws.map(k => {
+                const where = (k.c || []).map(id => communityOf(id).name).join(', ');
+                return '<span class="vanish-chip" title="' + escapeHtml(where) + '">' + escapeHtml(k.w) +
+                    '<b>' + k.n + '</b>' + (where ? '<small>' + escapeHtml(where) + '</small>' : '') + '</span>';
+            }).join('') + '</div>'
+            : '<p class="vanish-empty">삭제 글의 주제를 정리하는 중입니다. 다음 수집 때 표시됩니다.</p>')
         : '';
 
     const notes = [
         '원문·제목·링크는 공개하지 않습니다. 작성자나 운영진이 지운 글이기 때문입니다.',
         '목록에서 빠진 인기글만 빠진 직후·1일·7일 뒤에 다시 열어 확인하고, 두 번 연속 삭제로 확인된 글만 셉니다. 회원 전용 전환 등 숨김(' + v.hidden + '건)은 따로 셉니다.',
         '"목록에 떠 있던 시간"은 인기 목록에 처음 보인 때부터 마지막으로 보인 때까지입니다(30분 단위).',
-        '주제 키워드는 삭제 글 3건 이상에서 나온 것만 보여 줍니다.'
+        '주제 키워드는 Claude 가 삭제된 글 제목에서 뽑은 것입니다. 숫자는 그 주제의 삭제 글 수이고, 일반인 이름은 넣지 않습니다.'
     ];
     if (sinceDays < v.windowDays) notes.push('추적을 시작한 지 ' + v.windowDays + '일이 안 돼 집계 기간이 짧습니다.');
     if ((v.paused || []).length) notes.push('차단 신호로 확인을 잠시 멈춘 곳: ' + v.paused.map(id => communityOf(id).name).join(', '));

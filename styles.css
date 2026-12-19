@@ -2009,3 +2009,11 @@ a.timeline-open:hover .timeline-top1 {
     .vanish-grid { grid-template-columns: 1fr; }
     .vanish-section .bar-row { grid-template-columns: 80px 1fr 40px; }
 }
+
+.vanish-keywords { display: block; }
+.vanish-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.vanish-chip small {
+    margin-left: 6px;
+    font-size: 0.7rem;
+    color: #94a3b8;
+}

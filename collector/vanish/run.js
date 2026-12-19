@@ -48,9 +48,9 @@ const CHECK_OFFSETS_MS = [0, 24, 168].map(h => h * 3600 * 1000);
 const MAX_UNKNOWN = 6;
 const TITLE_RETENTION_DAYS = 30;
 // 삭제 글 주제 키워드: 6시간마다 Claude 로 뽑고, 삭제 글 3건 이상에서 나온 것만 공개한다(특정 글을 짐작할 수 없게)
-const KEYWORD_REFRESH_MS = 6 * 3600 * 1000;
-const KEYWORD_MIN_POSTS = 3;
-const KEYWORD_MIN_EVENTS = 6;
+const KEYWORD_RETENTION_DAYS = 30; // 글별 키워드도 제목과 같은 기한 뒤 지운다
+const KEYWORD_BATCH = 150;          // 한 번에 Claude 에 보내는 삭제 글 수
+const PUBLIC_KEYWORDS = 30;         // 화면에 내보낼 키워드 수
 const LIFETIME_BUCKETS = [
     { label: '30분 이내', max: 30 },
     { label: '30분~1시간', max: 60 },
@@ -334,44 +334,86 @@ function recentEvents(now) {
 const KEYWORD_SCHEMA = {
     type: 'object',
     properties: {
-        keywords: {
+        posts: {
             type: 'array',
             items: {
                 type: 'object',
-                properties: { word: { type: 'string' }, ids: { type: 'array', items: { type: 'integer' } } },
-                required: ['word', 'ids']
+                properties: { id: { type: 'integer' }, words: { type: 'array', items: { type: 'string' } } },
+                required: ['id', 'words']
             }
         }
     },
-    required: ['keywords']
+    required: ['posts']
 };
 
-/** 삭제된 글 제목에서 주제 키워드를 뽑는다(비공개로 저장, 공개 통계에는 3건 이상만) */
+const eventKey = e => e.url + '|' + e.detectedAt;
+
+/**
+ * 삭제된 글마다 주제 키워드(1~3개)를 붙인다. 새로 확정된 삭제 글이 있을 때만 Claude 를 부른다.
+ * 결과는 비공개 keywords.json 에 글별로 두고, 공개 통계에는 키워드별 글 수만 낸다.
+ */
 async function refreshKeywords(now) {
-    const cached = readJson(KEYWORDS_FILE, null);
-    if (cached && now - Date.parse(cached.generatedAt) < KEYWORD_REFRESH_MS) return cached;
-    const deleted = recentEvents(now).filter(e => e.kind === 'deleted' && e.t);
-    if (deleted.length < KEYWORD_MIN_EVENTS || !claude.isEnabled()) return cached;
+    const store = readJson(KEYWORDS_FILE, null);
+    const byEvent = store && store.byEvent ? store.byEvent : {};
+    const cutoff = now - KEYWORD_RETENTION_DAYS * 86400000;
+    Object.keys(byEvent).forEach(k => {
+        if (Date.parse(byEvent[k].at) < cutoff) delete byEvent[k];
+    });
 
-    const system = [
-        '너는 한국 온라인 커뮤니티 인기글 제목에서 주제를 뽑는 편집자다.',
-        '입력은 최근 7일 동안 인기글이었다가 삭제된 글들의 제목이다. 각 줄은 "번호|커뮤니티|제목".',
-        '할 일: 여러 글에 걸친 주제(인물·단체·사건·이슈·작품 이름, 또는 구체적인 이슈 명사구)를 최대 20개 뽑아라.',
-        '- 넓은 분야 이름(정치, 주식, 부동산, 연예, 게임)과 제목 습관어(근황, 이유, 레전드, jpg)는 빼라.',
-        '- 특정 개인(일반인)을 가리키는 이름·닉네임은 넣지 마라. 공인·단체·사건만.',
-        '- ids: 그 주제를 다루는 글 번호들.'
-    ].join('\n');
-    const input = deleted.map((e, i) => i + '|' + e.c + '|' + String(e.t).replace(/\s+/g, ' ')).join('\n');
-    const res = await claude.ask({ system, input, schema: KEYWORD_SCHEMA, label: '삭제 글 키워드' });
-    if (!res || !Array.isArray(res.data.keywords)) return cached;
-
-    const keywords = res.data.keywords
-        .map(k => ({ w: String(k.word || '').trim(), n: new Set((k.ids || []).filter(id => deleted[id])).size }))
-        .filter(k => k.w && k.n > 0)
-        .sort((x, y) => y.n - x.n);
-    const out = { generatedAt: iso(now), basedOn: deleted.length, keywords };
+    const todo = recentEvents(now)
+        .filter(e => e.kind === 'deleted' && e.t && !byEvent[eventKey(e)])
+        .slice(0, KEYWORD_BATCH);
+    let generatedAt = store ? store.generatedAt : null;
+    if (todo.length && claude.isEnabled()) {
+        const vocab = {};
+        Object.values(byEvent).forEach(v => v.words.forEach(w => { vocab[w] = (vocab[w] || 0) + 1; }));
+        const known = Object.keys(vocab).sort((x, y) => vocab[y] - vocab[x]).slice(0, 80);
+        const system = [
+            '너는 한국 온라인 커뮤니티 인기글 제목에서 주제를 뽑는 편집자다.',
+            '입력은 인기글이었다가 삭제된 글들의 제목이다. 각 줄은 "번호|커뮤니티|제목".',
+            '할 일: 글마다 무엇에 관한 글인지 주제 키워드를 1~3개 붙여라.',
+            '- 주제: 인물·단체·사건·이슈·작품·상품 이름, 또는 구체적인 이슈 명사구(예: "대법원장 탄핵", "주담대 금리").',
+            '- 넓은 분야 이름(정치, 주식, 부동산, 연예, 게임)과 제목 습관어(근황, 이유, 레전드, jpg)는 쓰지 마라.',
+            '- 특정 개인(일반인)을 가리키는 이름·닉네임은 쓰지 마라. 공인·단체·사건만.',
+            '- 같은 대상은 같은 표기로 써라. 기존 키워드 목록에 같은 대상이 있으면 그 표기를 그대로 써라.',
+            '- 주제를 알 수 없는 제목은 words 를 빈 배열로 둬라.',
+            known.length ? '기존 키워드: ' + known.join(', ') : ''
+        ].filter(Boolean).join('\n');
+        const input = todo.map((e, i) => i + '|' + e.c + '|' + String(e.t).replace(/\s+/g, ' ')).join('\n');
+        const res = await claude.ask({ system, input, schema: KEYWORD_SCHEMA, label: '삭제 글 키워드' });
+        if (res && Array.isArray(res.data.posts)) {
+            const got = {};
+            res.data.posts.forEach(p => {
+                if (!todo[p.id]) return;
+                got[p.id] = Array.from(new Set((p.words || []).map(w => String(w).trim()).filter(Boolean))).slice(0, 3);
+            });
+            // 응답에서 빠진 글도 기록해 같은 글을 다시 묻지 않는다(빈 배열)
+            todo.forEach((e, i) => { byEvent[eventKey(e)] = { at: e.detectedAt, c: e.c, words: got[i] || [] }; });
+            generatedAt = iso(now);
+        }
+    }
+    const out = { version: 2, generatedAt, byEvent };
     writeJson(KEYWORDS_FILE, out);
     return out;
+}
+
+/** 최근 7일 삭제 글의 키워드를 키워드별 글 수로 모은다 */
+function aggregateKeywords(kw, deleted) {
+    if (!kw || !kw.byEvent) return [];
+    const map = {};
+    deleted.forEach(e => {
+        const v = kw.byEvent[eventKey(e)];
+        if (!v) return;
+        v.words.forEach(w => {
+            const m = map[w] || (map[w] = { w, n: 0, c: {} });
+            m.n++;
+            m.c[e.c] = (m.c[e.c] || 0) + 1;
+        });
+    });
+    return Object.values(map)
+        .sort((x, y) => y.n - x.n || x.w.localeCompare(y.w))
+        .slice(0, PUBLIC_KEYWORDS)
+        .map(m => ({ w: m.w, n: m.n, c: Object.keys(m.c).sort((x, y) => m.c[y] - m.c[x]) }));
 }
 
 /** 화면용 공개 통계. 제목·주소·개별 글 정보는 넣지 않는다. */
@@ -402,8 +444,9 @@ function buildPublic(state, summary, kw, now) {
             hidden: summary.byCommunity[id].hidden
         })).sort((x, y) => y.deleted - x.deleted || y.tracked - x.tracked),
         lifetime,
-        keywords: kw ? kw.keywords.filter(k => k.n >= KEYWORD_MIN_POSTS).slice(0, 15) : [],
+        keywords: aggregateKeywords(kw, deleted),
         keywordsAt: kw ? kw.generatedAt : null,
+        keywordedPosts: kw && kw.byEvent ? deleted.filter(e => kw.byEvent[eventKey(e)]).length : 0,
         paused: Object.keys(state.blocked).filter(id => Date.parse(state.blocked[id]) > now)
     };
 }
@@ -465,4 +508,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { updateFromSnapshot, dueList, buildSummary, CHECK_OFFSETS_MS };
+module.exports = { updateFromSnapshot, dueList, buildSummary, refreshKeywords, aggregateKeywords, CHECK_OFFSETS_MS };
