@@ -223,12 +223,6 @@ function fetchJson(path) {
                 lastErr = err;
             }
         }
-        // R2 로 옮기는 과도기 안전망: R2 가 안 되면 사이트에 같이 배포된 ./data/ 를 한 번 더 시도한다
-        if (!IS_LOCAL) {
-            try {
-                return await fetchOnce(path);
-            } catch (err) { /* 원래 오류를 보고한다 */ }
-        }
         throw lastErr;
     })();
     inflight.set(path, p);
