@@ -185,6 +185,15 @@ const FETCH_TIMEOUT_MS = 10000;
 const FETCH_RETRIES = 2;
 const inflight = new Map();
 
+// 수집 데이터는 git 저장소가 아니라 Cloudflare R2(버킷 community-pulse-data)에 있다.
+// 로컬 개발(npm run serve)에서는 collector 가 만든 ./data/ 를 그대로 읽는다.
+const DATA_ORIGIN = 'https://comm-data.power-worker.com/';
+const IS_LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.protocol === 'file:';
+
+function dataUrl(path) {
+    return IS_LOCAL ? path : DATA_ORIGIN + path.replace(/^data\//, '');
+}
+
 async function fetchOnce(path) {
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS) : null;
@@ -209,10 +218,16 @@ function fetchJson(path) {
         for (let attempt = 0; attempt <= FETCH_RETRIES; attempt++) {
             if (attempt > 0) await new Promise(r => setTimeout(r, 800 * attempt));
             try {
-                return await fetchOnce(path);
+                return await fetchOnce(dataUrl(path));
             } catch (err) {
                 lastErr = err;
             }
+        }
+        // R2 로 옮기는 과도기 안전망: R2 가 안 되면 사이트에 같이 배포된 ./data/ 를 한 번 더 시도한다
+        if (!IS_LOCAL) {
+            try {
+                return await fetchOnce(path);
+            } catch (err) { /* 원래 오류를 보고한다 */ }
         }
         throw lastErr;
     })();

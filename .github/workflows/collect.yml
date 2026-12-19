@@ -23,7 +23,8 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  # 수집 결과는 git 에 커밋하지 않고 Cloudflare R2 에 올린다(저장소에 수집 이력을 남기지 않기 위해).
+  contents: read
   # 체인 종료 시 자기 자신을 workflow_dispatch 로 다시 띄우기 위해 필요하다(아래 참고)
   actions: write
 
@@ -47,12 +48,49 @@ jobs:
         continue-on-error: true
         run: npm install -g @anthropic-ai/claude-code && claude --version
 
+      # ── 데이터 저장소: Cloudflare R2 (버킷 community-pulse-data) ──
+      # data/ 는 git 에 두지 않는다. 체인 시작 시 R2 에서 통째로 받고, 회차마다 다시 올린다.
+      # 필요한 Secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (Object Read & Write, 이 버킷 한정)
+      # checksum 환경변수: 최신 aws CLI 의 기본 체크섬 방식을 R2 가 거부하는 경우가 있어 필요할 때만 계산하게 한다.
+      - name: R2 에서 데이터 받기
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: community-pulse-data
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          # 인증·네트워크 오류면 여기서 잡이 실패한다(set -e). 빈 버킷이면 0 이 나온다.
+          has_latest=$(aws s3api list-objects-v2 --bucket "${R2_BUCKET}" --prefix latest.json \
+                         --endpoint-url "${R2_ENDPOINT}" --query 'length(Contents || `[]`)' --output text)
+          if [ "${has_latest}" != "0" ]; then
+            # 받기에 실패하면 잡을 멈춘다 — 불완전한 data/ 로 수집해 --delete 로 올리면 R2 데이터를 잃는다
+            aws s3 sync "s3://${R2_BUCKET}/" data/ --endpoint-url "${R2_ENDPOINT}" --only-show-errors
+            echo "R2 에서 $(find data -type f | wc -l)개 파일을 받았다"
+          elif [ -f data/latest.json ]; then
+            echo "R2 가 비어 있다 — 저장소에 남은 data/ 로 최초 1회 시드한다"
+          else
+            echo "::error::R2 에도 저장소에도 데이터가 없다. R2 Secrets·버킷을 확인할 것"
+            exit 1
+          fi
+
       - name: 30분 간격 반복 수집
         env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: community-pulse-data
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_MODEL: sonnet
           # 30분 슬롯 × 10회 ≈ 5시간(+체인 교대 시 최대 30분 대기). 잡 상한 6시간 안에 반드시 끝나야
-          # 마지막 커밋이 유실되지 않는다.
+          # 마지막 업로드가 유실되지 않는다.
           ITERATIONS: "10"
         run: |
           set -u
@@ -60,26 +98,20 @@ jobs:
           echo "이 잡은 30분마다 ${ITERATIONS}회 수집하며 약 5.5시간 동안 실행된다."
           echo "수집 사이에는 대기만 하므로 오래 걸리는 것이 정상이다 — 취소하지 말 것."
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          commit_snapshot() {
-            git add data
-            if git diff --staged --quiet; then
-              echo "변경 없음 — 커밋 생략"
-              return 0
-            fi
-            SLOT=$(node -e "console.log(require('./data/latest.json').slot)")
-            git commit -m "chore(data): 수집 스냅샷 ${SLOT}"
-            # 다른 실행이 먼저 push 했을 수 있으므로 rebase 후 재시도
+          # R2 에 올린다. --delete 로 수집기가 정리(prune)한 오래된 원본 스냅샷도 R2 에서 지운다
+          # (앞 단계에서 R2 를 통째로 받았으므로 로컬 data/ 가 전체 상태다).
+          # max-age=60: 프론트가 1분 단위로 캐시를 깨므로 그 이상 묵히지 않는다.
+          upload_snapshot() {
             for i in 1 2 3; do
-              if git pull --rebase --autostash origin "${GITHUB_REF_NAME}" && git push; then
+              if aws s3 sync data/ "s3://${R2_BUCKET}/" --endpoint-url "${R2_ENDPOINT}" \
+                   --delete --only-show-errors --cache-control "public, max-age=60"; then
+                echo "R2 업로드 완료 ($(node -e "console.log(require('./data/latest.json').slot)"))"
                 return 0
               fi
-              echo "push 재시도 $i"
+              echo "R2 업로드 재시도 $i"
               sleep 5
             done
-            echo "::warning::push 실패 — 다음 회차에서 다시 시도한다"
+            echo "::warning::R2 업로드 실패 — 다음 회차에서 다시 시도한다"
             return 0
           }
 
@@ -120,7 +152,7 @@ jobs:
             # 전 소스 실패 시 exit 1 이지만, 상태 기록 자체가 데이터이므로 커밋은 계속한다.
             # 한 회차가 실패해도 체인을 끊지 않는다.
             node collector/collect.js || echo "::warning::수집 ${n} 회차 실패 — 상태만 기록한다"
-            commit_snapshot
+            upload_snapshot
             if [ "${n}" -lt "${ITERATIONS}" ]; then
               sleep_to_next_slot
             fi

@@ -4,7 +4,7 @@
 
 공개 접근이 가능한 커뮤니티 게시판을 **30분마다 수집**해, **유사한 제목의 글을 하나의 그룹으로 묶고**, **조회수+댓글수 기준 TOP 3**를 스냅샷으로 **누적 기록**하는 정적 대시보드.
 
-수집기는 GitHub Actions 가 실행하고(cron 이 아니라 **잡 안의 30분 루프** — 아래 "수집 주기" 참고), 결과 JSON 을 저장소에 커밋한다. 프론트엔드는 빌드 없는 정적 HTML/CSS/JS 로 그 JSON 을 읽어 렌더한다. **외부 npm 의존성이 없다.**
+수집기는 GitHub Actions 가 실행하고(cron 이 아니라 **잡 안의 30분 루프** — 아래 "수집 주기" 참고), 결과 JSON 을 **Cloudflare R2**(버킷 `community-pulse-data`, 공개 주소 `https://comm-data.power-worker.com/`)에 올린다. 수집 이력을 공개 저장소에 남기지 않기 위해 `data/` 는 git 에 두지 않는다. 프론트엔드는 빌드 없는 정적 HTML/CSS/JS 로 그 JSON 을 읽어 렌더한다. **외부 npm 의존성이 없다.**
 
 ---
 
@@ -412,10 +412,13 @@ UI 의 "누적 수집 이력" 섹션은 30분 단위 원본과 일별 요약을 
 
 ## 자동 수집 설정
 
-`.github/workflows/collect.yml` 이 30분마다 실행되고 `data/` 변경을 커밋·푸시한다.
+`.github/workflows/collect.yml` 이 30분마다 실행된다. 체인 시작 시 R2 에서 `data/` 를 통째로 받고(`aws s3 sync`), 회차마다 다시 올린다(`--delete` 로 정리된 원본 스냅샷도 R2 에서 지운다).
 
-**저장소 설정 필요**: Settings → Actions → General → Workflow permissions 를 **Read and write permissions** 로 바꿔야 푸시가 된다.
-
+**필요한 설정**
+- 저장소 Secrets: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` (R2 API 토큰, Object Read & Write, 이 버킷 한정)
+- R2 버킷 공개 주소: 커스텀 도메인 `comm-data.power-worker.com`
+- R2 버킷 CORS: `https://comm.power-worker.com` 에서 GET 허용
+- 프론트(`app.js` 의 `DATA_ORIGIN`)는 이 주소에서 JSON 을 읽는다. localhost 에서는 `./data/` 를 읽는다.
 **cron 은 `7,37 * * * *` 다 — `*/30` 이 아니다.** `*/30` 은 매시 :00·:30 에 걸리는데, 이 두 분은 전 세계 워크플로가 몰리는 시각이라 GitHub 스케줄 큐에서 계속 밀린다. 실제로 `*/30` 으로 돌린 2026-07-27 하루 동안 42회 예상 중 **12회만 실행**됐고 낮에는 3.5시간까지 벌어졌다(실행된 12회는 전부 성공 — 실패가 아니라 스킵이었다). 혼잡하지 않은 분으로 옮기면 체감이 크게 나아진다. 다만 GitHub 은 어떤 cron 도 실행을 보장하지 않으므로, **간격이 벌어져도 순위가 깨지지 않도록 점수를 30분치로 환산**한다(위 "수집 간격이 30분이 아닐 때" 참고).
 
 주의사항:
