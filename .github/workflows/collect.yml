@@ -142,6 +142,11 @@ jobs:
               return 0
             fi
             node collector/vanish/run.js || echo "::warning::사라진 인기글 확인 실패"
+            # 화면용 통계(제목·주소 없음)만 공개 버킷에 바로 올린다. 다음 회차 업로드에도 그대로 포함된다.
+            if [ -f data/vanish.json ]; then
+              aws s3 cp data/vanish.json "s3://${R2_BUCKET}/vanish.json" --endpoint-url "${R2_ENDPOINT}" \
+                --only-show-errors --cache-control "public, max-age=60" || echo "::warning::사라진 인기글 통계 업로드 실패"
+            fi
             aws s3 sync private/ "s3://community-pulse-private/" --endpoint-url "${R2_ENDPOINT}" \
               --exclude ".ready" --only-show-errors || echo "::warning::비공개 버킷 업로드 실패"
           }

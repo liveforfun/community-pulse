@@ -95,7 +95,14 @@ const el = {
     keywordCloud: document.getElementById('keywordCloud'),
     keywordBar: document.getElementById('keywordBar'),
     keywordTable: document.getElementById('keywordTable'),
-    keywordFootnote: document.getElementById('keywordFootnote')
+    keywordFootnote: document.getElementById('keywordFootnote'),
+    vanishSection: document.getElementById('vanishSection'),
+    vanishSubtitle: document.getElementById('vanishSubtitle'),
+    vanishStats: document.getElementById('vanishStats'),
+    vanishCommunities: document.getElementById('vanishCommunities'),
+    vanishLifetime: document.getElementById('vanishLifetime'),
+    vanishKeywords: document.getElementById('vanishKeywords'),
+    vanishFootnote: document.getElementById('vanishFootnote')
 };
 
 // ===== 유틸 =====
@@ -1102,6 +1109,82 @@ function renderAll() {
     updateCountdown();
 }
 
+// ===== 사라진 인기글 =====
+// 수집기가 추적한 인기글 중 삭제가 확인된 글의 통계만 보여 준다. 원문·제목·링크는 데이터에도 없다.
+
+function vanishBars(rows, valueOf, max, metaOf) {
+    if (rows.length === 0) return '<p class="vanish-empty">아직 데이터가 없습니다.</p>';
+    return rows.map(r => {
+        const v = valueOf(r);
+        const pct = max > 0 ? (v / max) * 100 : 0;
+        return '<div class="bar-row">' +
+            '<span class="bar-label">' + escapeHtml(r.label) + '</span>' +
+            '<span class="bar-track">' + (v > 0 ? '<span class="bar-fill" style="width:' + pct.toFixed(1) + '%"></span>' : '') + '</span>' +
+            '<span class="bar-value">' + v.toLocaleString() + '</span>' +
+            '<span class="bar-meta">' + escapeHtml(metaOf ? metaOf(r) : '') + '</span>' +
+            '</div>';
+    }).join('');
+}
+
+function formatMinutes(m) {
+    if (m === null || m === undefined) return '-';
+    if (m < 60) return m + '분';
+    if (m < 1440) return (m / 60).toFixed(m < 600 ? 1 : 0) + '시간';
+    return (m / 1440).toFixed(1) + '일';
+}
+
+function renderVanish(v) {
+    if (!el.vanishSection) return;
+    if (!v || !v.tracked) {
+        el.vanishSection.classList.add('hidden');
+        return;
+    }
+    el.vanishSection.classList.remove('hidden');
+
+    const since = v.trackingSince ? new Date(v.trackingSince) : null;
+    const sinceDays = since ? (Date.now() - since.getTime()) / 86400000 : 0;
+    el.vanishSubtitle.textContent =
+        '최근 ' + v.windowDays + '일 · 커뮤니티별 상위 인기글을 추적해 삭제된 글을 셉니다' +
+        (since ? ' · ' + since.toLocaleDateString('ko-KR', { month: 'numeric', day: 'numeric' }) + ' ' +
+            since.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) + '부터 추적' : '');
+
+    const rate = v.tracked > 0 ? (v.deleted / v.tracked) * 100 : 0;
+    const stat = (value, label) => '<div class="vanish-stat"><div class="v">' + value + '</div><div class="k">' + label + '</div></div>';
+    el.vanishStats.innerHTML =
+        stat(v.tracked.toLocaleString(), '추적한 인기글') +
+        stat(v.deleted.toLocaleString() + ' <small style="font-size:0.8rem;color:#94a3b8">(' + rate.toFixed(1) + '%)</small>', '삭제 확인') +
+        stat(v.deletedToday.toLocaleString(), '오늘 삭제 확인') +
+        stat(formatMinutes(v.medianMinutesOnList), '삭제 글이 목록에 떠 있던 시간(중앙값)');
+
+    const comms = (v.byCommunity || []).map(c => ({
+        label: communityOf(c.id).name, deleted: c.deleted, tracked: c.tracked, hidden: c.hidden
+    }));
+    const maxDel = Math.max.apply(null, comms.map(c => c.deleted).concat(0));
+    el.vanishCommunities.innerHTML = vanishBars(comms, c => c.deleted, maxDel,
+        c => '추적 ' + c.tracked + (c.tracked ? ' · ' + ((c.deleted / c.tracked) * 100).toFixed(0) + '%' : ''));
+
+    const life = (v.lifetime || []).map(b => ({ label: b.label, n: b.n }));
+    const maxLife = Math.max.apply(null, life.map(b => b.n).concat(0));
+    el.vanishLifetime.innerHTML = v.deleted > 0
+        ? vanishBars(life, b => b.n, maxLife, b => v.deleted ? ((b.n / v.deleted) * 100).toFixed(0) + '%' : '')
+        : '<p class="vanish-empty">아직 삭제가 확인된 글이 없습니다.</p>';
+
+    el.vanishKeywords.innerHTML = (v.keywords || []).length
+        ? '<span class="label">삭제가 몰린 주제</span>' + v.keywords.map(k =>
+            '<span class="vanish-chip">' + escapeHtml(k.w) + '<b>' + k.n + '</b></span>').join('')
+        : '';
+
+    const notes = [
+        '원문·제목·링크는 공개하지 않습니다. 작성자나 운영진이 지운 글이기 때문입니다.',
+        '목록에서 빠진 인기글만 빠진 직후·1일·7일 뒤에 다시 열어 확인하고, 두 번 연속 삭제로 확인된 글만 셉니다. 회원 전용 전환 등 숨김(' + v.hidden + '건)은 따로 셉니다.',
+        '"목록에 떠 있던 시간"은 인기 목록에 처음 보인 때부터 마지막으로 보인 때까지입니다(30분 단위).',
+        '주제 키워드는 삭제 글 3건 이상에서 나온 것만 보여 줍니다.'
+    ];
+    if (sinceDays < v.windowDays) notes.push('추적을 시작한 지 ' + v.windowDays + '일이 안 돼 집계 기간이 짧습니다.');
+    if ((v.paused || []).length) notes.push('차단 신호로 확인을 잠시 멈춘 곳: ' + v.paused.map(id => communityOf(id).name).join(', '));
+    el.vanishFootnote.innerHTML = notes.map(escapeHtml).join('<br>');
+}
+
 async function loadAll() {
     el.refreshIcon.classList.add('icon-spin');
     try {
@@ -1112,6 +1195,8 @@ async function loadAll() {
         const keywordsP = fetchJson('data/keywords-llm.json')
             .catch(() => fetchJson('data/keywords.json'))
             .catch(() => null);
+        // 사라진 인기글 통계(시험 운영). 없으면 섹션을 숨긴다.
+        fetchJson('data/vanish.json').then(renderVanish, () => renderVanish(null));
         const [index, latest] = await Promise.all([
             fetchJson('data/index.json'),
             fetchJson('data/latest.json')

@@ -26,6 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 const detect = require('./detect');
+const claude = require('../claude');
 const robots = require('./robots');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -33,6 +34,9 @@ const DIR = path.resolve(ROOT, process.env.VANISH_DIR || 'private/vanish');
 const STATE_FILE = path.join(DIR, 'state.json');
 const EVENTS_DIR = path.join(DIR, 'events');
 const SUMMARY_FILE = path.join(DIR, 'summary.json');
+const KEYWORDS_FILE = path.join(DIR, 'keywords.json');
+// 화면에 내보내는 통계(제목·주소 없음). 공개 버킷에 올라간다.
+const PUBLIC_FILE = path.resolve(ROOT, process.env.VANISH_PUBLIC || 'data/vanish.json');
 
 const TRACK_PER_COMMUNITY = 5;
 const MAX_PER_RUN = Number(process.env.MAX_PER_RUN) || 12; // 호스트당 회차(30분)당 → 시간당 최대 24회
@@ -43,6 +47,18 @@ const RETRY_MS = 25 * 60 * 1000; // 다음 회차
 const CHECK_OFFSETS_MS = [0, 24, 168].map(h => h * 3600 * 1000);
 const MAX_UNKNOWN = 6;
 const TITLE_RETENTION_DAYS = 30;
+// 삭제 글 주제 키워드: 6시간마다 Claude 로 뽑고, 삭제 글 3건 이상에서 나온 것만 공개한다(특정 글을 짐작할 수 없게)
+const KEYWORD_REFRESH_MS = 6 * 3600 * 1000;
+const KEYWORD_MIN_POSTS = 3;
+const KEYWORD_MIN_EVENTS = 6;
+const LIFETIME_BUCKETS = [
+    { label: '30분 이내', max: 30 },
+    { label: '30분~1시간', max: 60 },
+    { label: '1~3시간', max: 180 },
+    { label: '3~6시간', max: 360 },
+    { label: '6~24시간', max: 1440 },
+    { label: '하루 이상', max: Infinity }
+];
 
 const HOUR = 3600 * 1000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -278,12 +294,7 @@ function median(nums) {
 
 function buildSummary(state, now) {
     const fromDay = kstDay(now - 6 * 24 * HOUR);
-    const events = [];
-    if (fs.existsSync(EVENTS_DIR)) {
-        fs.readdirSync(EVENTS_DIR).filter(f => f.slice(0, 10) >= fromDay).forEach(f => {
-            readJson(path.join(EVENTS_DIR, f), []).forEach(e => events.push(e));
-        });
-    }
+    const events = recentEvents(now);
     const byCommunity = {};
     const bump = (c, k) => {
         byCommunity[c] = byCommunity[c] || { tracked: 0, tracking: 0, deleted: 0, hidden: 0, survived: 0, robots: 0 };
@@ -309,6 +320,94 @@ function buildSummary(state, now) {
     };
 }
 
+function recentEvents(now) {
+    const fromDay = kstDay(now - 6 * 24 * HOUR);
+    const events = [];
+    if (fs.existsSync(EVENTS_DIR)) {
+        fs.readdirSync(EVENTS_DIR).filter(f => f.slice(0, 10) >= fromDay).forEach(f => {
+            readJson(path.join(EVENTS_DIR, f), []).forEach(e => events.push(e));
+        });
+    }
+    return events;
+}
+
+const KEYWORD_SCHEMA = {
+    type: 'object',
+    properties: {
+        keywords: {
+            type: 'array',
+            items: {
+                type: 'object',
+                properties: { word: { type: 'string' }, ids: { type: 'array', items: { type: 'integer' } } },
+                required: ['word', 'ids']
+            }
+        }
+    },
+    required: ['keywords']
+};
+
+/** 삭제된 글 제목에서 주제 키워드를 뽑는다(비공개로 저장, 공개 통계에는 3건 이상만) */
+async function refreshKeywords(now) {
+    const cached = readJson(KEYWORDS_FILE, null);
+    if (cached && now - Date.parse(cached.generatedAt) < KEYWORD_REFRESH_MS) return cached;
+    const deleted = recentEvents(now).filter(e => e.kind === 'deleted' && e.t);
+    if (deleted.length < KEYWORD_MIN_EVENTS || !claude.isEnabled()) return cached;
+
+    const system = [
+        '너는 한국 온라인 커뮤니티 인기글 제목에서 주제를 뽑는 편집자다.',
+        '입력은 최근 7일 동안 인기글이었다가 삭제된 글들의 제목이다. 각 줄은 "번호|커뮤니티|제목".',
+        '할 일: 여러 글에 걸친 주제(인물·단체·사건·이슈·작품 이름, 또는 구체적인 이슈 명사구)를 최대 20개 뽑아라.',
+        '- 넓은 분야 이름(정치, 주식, 부동산, 연예, 게임)과 제목 습관어(근황, 이유, 레전드, jpg)는 빼라.',
+        '- 특정 개인(일반인)을 가리키는 이름·닉네임은 넣지 마라. 공인·단체·사건만.',
+        '- ids: 그 주제를 다루는 글 번호들.'
+    ].join('\n');
+    const input = deleted.map((e, i) => i + '|' + e.c + '|' + String(e.t).replace(/\s+/g, ' ')).join('\n');
+    const res = await claude.ask({ system, input, schema: KEYWORD_SCHEMA, label: '삭제 글 키워드' });
+    if (!res || !Array.isArray(res.data.keywords)) return cached;
+
+    const keywords = res.data.keywords
+        .map(k => ({ w: String(k.word || '').trim(), n: new Set((k.ids || []).filter(id => deleted[id])).size }))
+        .filter(k => k.w && k.n > 0)
+        .sort((x, y) => y.n - x.n);
+    const out = { generatedAt: iso(now), basedOn: deleted.length, keywords };
+    writeJson(KEYWORDS_FILE, out);
+    return out;
+}
+
+/** 화면용 공개 통계. 제목·주소·개별 글 정보는 넣지 않는다. */
+function buildPublic(state, summary, kw, now) {
+    const events = recentEvents(now);
+    const deleted = events.filter(e => e.kind === 'deleted');
+    const lifetime = LIFETIME_BUCKETS.map(b => ({ label: b.label, n: 0 }));
+    deleted.forEach(e => {
+        const i = LIFETIME_BUCKETS.findIndex(b => e.minutesOnList < b.max);
+        lifetime[i].n++;
+    });
+    const firsts = Object.values(state.posts).map(p => Date.parse(p.first)).filter(Boolean);
+    const today = kstDay(now);
+    return {
+        generatedAt: iso(now),
+        trial: true,
+        windowDays: 7,
+        trackingSince: state.since || (firsts.length ? iso(Math.min.apply(null, firsts)) : null),
+        tracked: Object.values(summary.byCommunity).reduce((s, c) => s + c.tracked, 0),
+        deleted: summary.deleted,
+        hidden: summary.hidden,
+        deletedToday: deleted.filter(e => kstDay(Date.parse(e.detectedAt)) === today).length,
+        medianMinutesOnList: summary.medianMinutesOnList,
+        byCommunity: Object.keys(summary.byCommunity).map(id => ({
+            id,
+            tracked: summary.byCommunity[id].tracked,
+            deleted: summary.byCommunity[id].deleted,
+            hidden: summary.byCommunity[id].hidden
+        })).sort((x, y) => y.deleted - x.deleted || y.tracked - x.tracked),
+        lifetime,
+        keywords: kw ? kw.keywords.filter(k => k.n >= KEYWORD_MIN_POSTS).slice(0, 15) : [],
+        keywordsAt: kw ? kw.generatedAt : null,
+        paused: Object.keys(state.blocked).filter(id => Date.parse(state.blocked[id]) > now)
+    };
+}
+
 async function main() {
     const now = Date.now();
     const snap = readJson(path.join(ROOT, 'data', 'latest.json'), null);
@@ -316,7 +415,7 @@ async function main() {
         console.log('사라진 인기글: data/latest.json 이 없어 건너뛴다');
         return;
     }
-    const state = readJson(STATE_FILE, null) || { version: 1, posts: {}, robots: {}, blocked: {} };
+    const state = readJson(STATE_FILE, null) || { version: 1, since: iso(now), posts: {}, robots: {}, blocked: {} };
 
     const { added, dropped } = updateFromSnapshot(state, snap, now);
     const due = dueList(state, now);
@@ -342,6 +441,8 @@ async function main() {
     appendEvents(events);
     const summary = buildSummary(state, Date.now());
     writeJson(SUMMARY_FILE, summary);
+    const kw = await refreshKeywords(Date.now()).catch(() => null);
+    writeJson(PUBLIC_FILE, buildPublic(state, summary, kw, Date.now()));
 
     // 공개 로그: 건수만
     const tracking = Object.values(state.posts).filter(p => p.status === 'tracking').length;
