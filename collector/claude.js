@@ -78,7 +78,9 @@ function ask(req) {
             try {
                 j = JSON.parse(out);
             } catch (e) {
-                console.log('  [' + label + '] 출력 해석 실패 (종료 코드 ' + code + '): ' + (err || out).slice(0, 300));
+                console.log('  [' + label + '] 출력 해석 실패 (종료 코드 ' + code + '): ' +
+                    // stdout 은 모델 출력(수집 글 기반 키워드)이라 공개 Actions 로그에 남기지 않는다
+                    (err ? err.slice(0, 300) : '(stderr 없음 · stdout ' + out.length + '자)'));
                 return resolve(null);
             }
             if (j.is_error) {

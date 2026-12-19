@@ -263,16 +263,9 @@ async function main() {
         console.log('보관유지  : ' + saved.keptWithoutRollup.join(', ') +
             ' — 일별 요약이 없어 원본을 지우지 않았다');
     }
-    console.log('');
-    console.log('TOP ' + TOP_N + ':');
-    top.forEach(c => {
-        console.log('  ' + c.rank + '. ' + c.title);
-        console.log('     증분점수 ' + c.score.toLocaleString() +
-            ' (30분 환산 조회 +' + (c.deltaViewsNorm === null ? '?' : c.deltaViewsNorm.toLocaleString()) +
-            ', 댓글 +' + (c.deltaCommentsNorm === null ? '?' : c.deltaCommentsNorm.toLocaleString()) + ')' +
-            ' | 누적조회 ' + (c.totalViews === null ? '미제공' : c.totalViews.toLocaleString()) +
-            ' | ' + c.deltaBasis + ' | ' + c.communities.join(', '));
-    });
+    // 글 제목·순위는 공개 저장소의 Actions 로그에 남기지 않는다(수집 이력 비공개 — R2 에만 둔다).
+    // GitHub Actions 는 CI=true 를 넣는다. 로컬 실행(npm run collect)에서만 TOP 목록을 찍는다.
+    if (!process.env.CI) printTop(top);
 
     const failed = sources.filter(s => s.status !== 'ok');
     if (failed.length > 0) {
@@ -286,6 +279,19 @@ async function main() {
         console.error('경고: 수집된 글이 0건이다. 모든 파서를 점검해야 한다.');
         process.exitCode = 1;
     }
+}
+
+function printTop(top) {
+    console.log('');
+    console.log('TOP ' + TOP_N + ':');
+    top.forEach(c => {
+        console.log('  ' + c.rank + '. ' + c.title);
+        console.log('     증분점수 ' + c.score.toLocaleString() +
+            ' (30분 환산 조회 +' + (c.deltaViewsNorm === null ? '?' : c.deltaViewsNorm.toLocaleString()) +
+            ', 댓글 +' + (c.deltaCommentsNorm === null ? '?' : c.deltaCommentsNorm.toLocaleString()) + ')' +
+            ' | 누적조회 ' + (c.totalViews === null ? '미제공' : c.totalViews.toLocaleString()) +
+            ' | ' + c.deltaBasis + ' | ' + c.communities.join(', '));
+    });
 }
 
 main().catch(err => {
