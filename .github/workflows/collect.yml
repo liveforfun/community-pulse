@@ -78,6 +78,25 @@ jobs:
             exit 1
           fi
 
+      # ── 사라진 인기글 추적 상태: 비공개 R2 버킷 (community-pulse-private) ──
+      # 삭제된 글의 제목·주소가 들어가므로 공개 버킷(comm-data)에 두지 않는다. 같은 R2 키를 쓴다.
+      # 받기에 실패하면 이번 체인은 추적을 쉰다(빈 상태로 시작해 덮어쓰지 않게).
+      - name: R2 비공개 데이터 받기 (사라진 인기글)
+        continue-on-error: true
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          mkdir -p private
+          aws s3 sync "s3://community-pulse-private/" private/ --endpoint-url "${R2_ENDPOINT}" --only-show-errors
+          touch private/.ready
+          echo "비공개 버킷에서 $(find private -type f | wc -l)개 파일을 받았다"
+
       - name: 30분 간격 반복 수집
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -113,6 +132,18 @@ jobs:
             done
             echo "::warning::R2 업로드 실패 — 다음 회차에서 다시 시도한다"
             return 0
+          }
+
+          # 사라진 인기글: 목록에서 빠진 인기글만 다시 열어 삭제 여부를 확인하고 비공개 버킷에 올린다.
+          # 실패해도 수집 체인은 계속된다. 비공개 데이터를 못 받은 체인에서는 돌리지 않는다.
+          track_vanished() {
+            if [ ! -f private/.ready ]; then
+              echo "사라진 인기글: 비공개 데이터를 받지 못해 이번 체인은 쉰다"
+              return 0
+            fi
+            node collector/vanish/run.js || echo "::warning::사라진 인기글 확인 실패"
+            aws s3 sync private/ "s3://community-pulse-private/" --endpoint-url "${R2_ENDPOINT}" \
+              --exclude ".ready" --only-show-errors || echo "::warning::비공개 버킷 업로드 실패"
           }
 
           # 다음 30분 경계(:00/:30) + 60초까지 대기.
@@ -153,6 +184,7 @@ jobs:
             # 한 회차가 실패해도 체인을 끊지 않는다.
             node collector/collect.js || echo "::warning::수집 ${n} 회차 실패 — 상태만 기록한다"
             upload_snapshot
+            track_vanished
             if [ "${n}" -lt "${ITERATIONS}" ]; then
               sleep_to_next_slot
             fi
